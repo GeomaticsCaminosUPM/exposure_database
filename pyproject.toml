@@ -1,0 +1,71 @@
+[project]
+name = "exposure-database"
+version = "0.1.0"
+description = "Build a complete building exposure database (footprints, height, roof material, year, footprint attributes) for any AOI into a single GeoPackage"
+readme = "README.md"
+license = "EUPL-1.2"
+license-files = ["LICENSE"]
+authors = [{ name = "Miguel Ureña Pliego" }]
+requires-python = ">=3.11"
+dependencies = [
+    "matplotlib>=3.7",
+    "geopandas>=1.0",
+    "pandas>=2.0",
+    "numpy>=1.26",
+    "footprint-downloaders @ git+https://github.com/GeomaticsCaminosUPM/footprint_downloaders",
+    "building-height @ git+https://github.com/GeomaticsCaminosUPM/building_height",
+    "roof-material @ git+https://github.com/GeomaticsCaminosUPM/roof_material",
+    "building-year @ git+https://github.com/GeomaticsCaminosUPM/building_year",
+    "footprint-attributes @ git+https://github.com/GeomaticsCaminosUPM/footprint_attributes",
+    "fancymaps[widgets] @ git+https://github.com/GeomaticsCaminosUPM/fancymaps",
+]
+
+[project.scripts]
+exposure-database = "exposure_database.cli:main"
+
+[project.optional-dependencies]
+notebook = ["ipykernel>=6", "ipywidgets>=8"]
+docs = [
+    "ipython>=8.18.0",
+    "myst-parser>=3.0.1",
+    "nbsphinx>=0.9.8",
+    "sphinx>=7.4.7",
+    "furo>=2024.8.6",
+]
+
+[dependency-groups]
+docs = [
+    "ipython>=8.18.0",
+    "myst-parser>=3.0.1",
+    "nbsphinx>=0.9.8",
+    "sphinx>=7.4.7",
+    "furo>=2024.8.6",
+]
+dev = ["pytest>=8", "ruff>=0.5", "nbconvert", "nbformat", "ipykernel"]
+
+[tool.uv.sources]
+# Local development against sibling checkouts; pip/Colab use the git URLs above.
+footprint-downloaders = { path = "../footprint_downloaders", editable = true }
+building-height = { path = "../building_height", editable = true }
+roof-material = { path = "../roof", editable = true }
+building-year = { path = "../year", editable = true }
+footprint-attributes = { path = "../footprint_attributes", editable = true }
+fancymaps = { path = "../fancymaps", editable = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/exposure_database"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.uv]
+# building-height / roof-material pin footprint-attributes by git URL; let the
+# local source above win during development.
+override-dependencies = ["footprint-attributes"]

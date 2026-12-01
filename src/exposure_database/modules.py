@@ -1,0 +1,235 @@
+"""One thin adapter per workflow step. Each takes/returns data keyed by footprint ``id``."""
+
+from __future__ import annotations
+
+import functools
+import logging
+import warnings
+from pathlib import Path
+
+import geopandas as gpd
+import pandas as pd
+import shapely
+
+#: Default footprint_attributes columns (shorthands accepted by footprint_attributes.run).
+DEFAULT_ATTRIBUTES = [
+    "EC8", "GNDTII", "ASCE7", "NTC23", "CSCR2010", "position", "bearing", "polsby_popper",
+    "convex_hull_irregularity", "inertia_circle_ratio",
+]
+#: Roof labels the K-means cluster ids 0..3 must be matched to.
+ROOF_LABELS = ["dark_shadow", "metalic", "light_concrete", "asphalt"]
+
+
+#: Logger prefixes of the sibling packages; quietened to WARNING inside the step functions.
+_NOISY = ("building_year", "building_height", "roof_material", "footprint_downloaders", "footprint_attributes")
+#: Set to True (or call :func:`set_verbose`) to see every INFO message of the pipelines.
+VERBOSE = False
+
+
+def set_verbose(flag: bool = True) -> None:
+    """Show (True) or hide (False, default) the INFO logs of the underlying pipelines."""
+    global VERBOSE
+    VERBOSE = bool(flag)
+
+
+def _quiet(fn):
+    """Run ``fn`` with INFO logs and deprecation noise hidden, printing one line per step.
+
+    WARNING-level logs and other warnings (each shown once) are kept.
+    """
+
+    @functools.wraps(fn)
+    def wrapper(*a, **k):
+        if VERBOSE:
+            return fn(*a, **k)
+        import time
+
+        label = fn.__name__.replace("_", " ")
+        print(f"{label}: running ...", flush=True)
+        t0 = time.time()
+        logging.disable(logging.INFO)  # also covers loggers created during the call
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("once")
+                for cat in (DeprecationWarning, PendingDeprecationWarning, FutureWarning, RuntimeWarning):
+                    warnings.simplefilter("ignore", cat)
+                return fn(*a, **k)
+        finally:
+            logging.disable(logging.NOTSET)
+            print(f"{label}: done in {time.time() - t0:.0f} s", flush=True)
+
+    return wrapper
+
+
+def _largest_polygon(geom):
+    """Largest Polygon of a (repaired) geometry; the geometry itself if it is one polygon."""
+    if geom.geom_type == "Polygon":
+        return geom
+    parts = [p for g in getattr(geom, "geoms", [geom]) for p in (g.geoms if g.geom_type == "MultiPolygon" else [g]) if p.geom_type == "Polygon"]
+    return max(parts, key=lambda p: p.area) if parts else geom
+
+
+def _align(result: pd.DataFrame, base: gpd.GeoDataFrame) -> pd.DataFrame:
+    """Return ``result`` without geometry, indexed by the ids of ``base``."""
+    df = pd.DataFrame(result.drop(columns="geometry", errors="ignore"))
+    for key in ("id", "building_id"):
+        if key in df.columns:
+            df = df.drop_duplicates(key).set_index(key)
+            df.index = df.index.astype(str)
+            df.index.name = "id"
+            return df
+    if len(df) == len(base):  # same order as the input
+        df.index = base["id"].to_numpy()
+        df.index.name = "id"
+        return df
+    raise ValueError("Cannot align module output with the footprints (no id column)")
+
+
+@_quiet
+def run_height(fp: gpd.GeoDataFrame, cache: Path, floor_height=None, sources=("gba", "microsoft")):
+    """Heights: normalize names, complete from GBA/Microsoft, consolidate.
+
+    Returns ``fp`` plus ``gba_height``/``microsoft_height`` (when looked up),
+    ``height``, ``height_source``, ``n_floors`` and ``n_floors_source``.
+    """
+    from building_height import complete_heights, consolidate_heights, normalize_height_columns
+
+    g = normalize_height_columns(fp)
+    if sources:
+        g = complete_heights(g, cache_dir=cache / "height", sources=tuple(sources))
+    out = consolidate_heights(g, floor_height=floor_height)
+    print(floor_height_note(out), flush=True)
+    return out
+
+
+def floor_height_note(gdf) -> str:
+    """One line saying which floor height was used and why (user value, data median or default)."""
+    fh, src, n = gdf.attrs.get("floor_height"), gdf.attrs.get("floor_height_source"), gdf.attrs.get("floor_height_n", 0)
+    if fh is None:
+        return "Floor height: not available"
+    why = {"user": "given by you",
+           "median": f"median height / n_floors of {n} buildings with surveyed or cadaster floor counts and good-quality heights",
+           "default": f"default (only {n} good-quality buildings; the median needs at least 50)"}.get(src, str(src))
+    return f"Floor height used: {fh:.2f} m ({why})"
+
+
+@_quiet
+def run_year(fp: gpd.GeoDataFrame, out: Path, use_cadaster=True, config=None) -> pd.DataFrame:
+    """Years (building_year.assign_years): first_construction_year, last_modification_year, year."""
+    from building_year import assign_years
+
+    res = assign_years(fp, output_dir=out / "year", id_field="id", use_cadaster=use_cadaster, config=config)
+    keep = ["first_construction_year", "last_modification_year", "year", "year_source"]
+    # per-source years (WSF, GHSL, cadaster, survey) and their agreement feed the Year topic
+    extra = ["first_construction_wsf", "first_construction_ghsl", "first_construction_difference",
+             "construction_date_agreement", "cadaster_year", "survey_year"]
+    df = _align(res, fp)
+    return df[keep + [c for c in extra if c in df.columns and c not in keep]]
+
+
+@_quiet
+def roof_prepare(fp: gpd.GeoDataFrame, out: Path, **kw):
+    """Imagery, fusion and K-means for the footprints (stops before labelling)."""
+    import roof_material as rm
+
+    # roof_material needs integer ids; they are mapped back in :func:`roof_finish`
+    rfp = gpd.GeoDataFrame({"id": range(1, len(fp) + 1)}, geometry=fp.geometry.to_numpy(), crs=fp.crs)
+    return rm.prepare(aoi=tuple(fp.total_bounds), buildings=rfp, output_dir=out / "roof", **kw)
+
+
+def suggest_roof_labels(cfg) -> dict[int, str]:
+    """Brightness-based suggestion (dark_shadow < asphalt < light_concrete < metalic)."""
+    from roof_material.assign import cluster_evidence, suggest_labels
+
+    return suggest_labels(cluster_evidence(cfg))
+
+
+def roof_match(cfg, cluster_labels: dict[int, str] | None = None, auto_accept: bool | None = None):
+    """Show the K-means clusters on an interactive map to match ids 0..3 to roof labels.
+
+    Args:
+        cfg: Config from :func:`roof_prepare`.
+        cluster_labels: Preset ``{id: label}`` (default: brightness suggestion).
+        auto_accept: Confirm the preset immediately (default: env ``FANCYMAPS_AUTO_ACCEPT``).
+
+    Returns:
+        ``fancymaps.ClassMatcher``; read ``.mapping`` after the user confirms.
+    """
+    import fancymaps as fm
+    from roof_material.assign import CLUSTER_RASTER
+
+    raster = fm.RasterLayer(str(Path(cfg.output_directory) / CLUSTER_RASTER), "roof clusters")
+    preset = cluster_labels or suggest_roof_labels(cfg) or None
+    return fm.match_classes(raster, ROOF_LABELS, preset=preset, auto_accept=auto_accept,
+                            title="Which roof material is each cluster?", unique=True)
+
+
+@_quiet
+def roof_finish(cfg, fp: gpd.GeoDataFrame, mapping: dict[int, str] | None = None) -> pd.DataFrame:
+    """Label every footprint with ``mapping``; returns ``roof_*`` columns by id. Never opens a map.
+
+    Args:
+        cfg: Config from :func:`roof_prepare`.
+        fp: Footprints.
+        mapping: ``{cluster_id: label}`` from :func:`roof_match`. If None or incomplete, the
+            brightness-based suggestion is used (with a warning).
+    """
+    import roof_material as rm
+
+    if not mapping or len(mapping) < 4:
+        warnings.warn("No complete roof cluster mapping confirmed: using the brightness-based suggestion.")
+        mapping = suggest_roof_labels(cfg)
+    rm.assign_clusters(cfg, mapping, interactive=False)
+    res = rm.finish(cfg)
+    df = pd.DataFrame(res.drop(columns="geometry", errors="ignore"))
+    df["id"] = fp["id"].to_numpy()[df["id"].astype(int).to_numpy() - 1]
+    df = df.drop_duplicates("id").set_index("id")
+    return df.rename(columns=lambda c: c if c.startswith("roof_") else f"roof_{c}")
+
+
+@_quiet
+def run_attributes(fp: gpd.GeoDataFrame, columns=None, height_column: str | None = None, sizes: bool = True, **kw) -> pd.DataFrame:
+    """Seismic footprint attributes (footprint_attributes), plus plan sizes and contact-force vectors.
+
+    Args:
+        fp: Footprints with ``id`` (and the height column if given).
+        columns: footprint_attributes columns/norms (default :data:`DEFAULT_ATTRIBUTES`).
+        height_column: Height column used by the position step.
+        sizes: Also add ``size_*`` (L1, L2, a, b, c, directions) and ``contact_resultant*`` columns.
+    """
+    import footprint_attributes
+
+    gdf = fp[["id", "geometry"]].copy()
+    # footprint_attributes works in a metric CRS and needs valid, simple polygons: project
+    # first (reprojection can break a few geometries), repair, then keep the largest part
+    gdf = gdf.to_crs(gdf.estimate_utm_crs())
+    gdf["geometry"] = [_largest_polygon(g) for g in shapely.make_valid(gdf.geometry.to_numpy())]
+    cfg = {"columns": list(columns or DEFAULT_ATTRIBUTES)}
+    if height_column is not None and height_column in fp:
+        h = pd.to_numeric(fp[height_column], errors="coerce")
+        if h.isna().any():  # position/contact forces need a height for every building
+            fill = float(h.median()) if h.notna().any() else 3.0
+            warnings.warn(
+                f"{int(h.isna().sum())} buildings have no height: the median ({fill:.1f} m) is used "
+                "only to compute the position attributes; the 'height' column stays empty.",
+                stacklevel=2,
+            )
+            h = h.fillna(fill)
+        gdf[height_column] = h.to_numpy()
+        cfg["position"] = {"height_column": height_column}
+    res = footprint_attributes.run(gdf, config=cfg, **kw)
+    df = _align(res, fp).drop(columns=[height_column] if height_column else [], errors="ignore")
+    if sizes:  # plan dimensions and contact-force vectors for the thematic map (arrows)
+        from .thematic import force_attributes, size_attributes
+
+        for step, fn in (("building sizes", lambda: size_attributes(fp)),
+                         ("contact-force vectors", lambda: force_attributes(
+                             fp.assign(**{height_column: h}) if height_column and height_column in fp else fp,
+                             height_column or "height"))):
+            try:
+                extra = fn()
+                extra.index = df.index
+                df = pd.concat([df, extra.drop(columns=[c for c in extra if c in df], errors="ignore")], axis=1)
+            except Exception as exc:  # optional extras must not break the pipeline
+                warnings.warn(f"{step} skipped: {exc}", stacklevel=2)
+    return df
