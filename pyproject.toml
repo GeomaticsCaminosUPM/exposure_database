@@ -43,15 +43,6 @@ docs = [
 ]
 dev = ["pytest>=8", "ruff>=0.5", "nbconvert", "nbformat", "ipykernel"]
 
-[tool.uv.sources]
-# Local development against sibling checkouts; pip/Colab use the git URLs above.
-footprint-downloaders = { path = "../footprint_downloaders", editable = true }
-building-height = { path = "../building_height", editable = true }
-roof-material = { path = "../roof", editable = true }
-building-year = { path = "../year", editable = true }
-footprint-attributes = { path = "../footprint_attributes", editable = true }
-fancymaps = { path = "../fancymaps", editable = true }
-
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -64,8 +55,3 @@ packages = ["src/exposure_database"]
 
 [tool.ruff]
 line-length = 110
-
-[tool.uv]
-# building-height / roof-material pin footprint-attributes by git URL; let the
-# local source above win during development.
-override-dependencies = ["footprint-attributes"]
