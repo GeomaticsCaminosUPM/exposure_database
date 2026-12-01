@@ -2,8 +2,8 @@ Examples
 ========
 
 The notebook below installs the package, runs it on an AOI, writes a
-GeoPackage and shows a 3D map. It is rendered without outputs; open it in
-Colab to run it.
+GeoPackage and shows a 3D map. It is rendered with its saved plots and
+interactive maps; open it in Colab to run it.
 
 |colab|
 
