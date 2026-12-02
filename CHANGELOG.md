@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Documents the EC8 radius and eccentricity ratios of `footprint_attributes` 1.1.1 (perimeter-wall
+  stiffness, mass of slab + walls); `EC8_radiusRatio` is regular when >= 1. Re-run `run_attributes` to refresh them.
 - Thematic final map (`ed.map(gdf, work=WORK)`): Topic dropdown with Footprints, Height (3D, GBA/consolidated
   height rasters, DTM, differences between height sources), Roof (roof class raster), Year (first
   construction / last modification rasters, per-source years and differences), Building sizes (2D arrows

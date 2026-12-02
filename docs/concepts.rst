@@ -37,6 +37,18 @@ columns, ``height, height_source, n_floors, n_floors_source``,
 ``roof_material`` and footprint attributes. Work files and caches go to
 ``<out stem>_work/`` (or ``cache_dir``).
 
+EC8 shape columns
+-----------------
+
+``EC8_radiusRatio`` is ``r_t / l_s`` (regular when at least 1, as in EN 1998-1) and
+``EC8_eccentricityRatio`` is ``e / r_t`` (regular when at most 0.30). They come from the hollow-box
+model of ``footprint_attributes`` (version 1.1.1 or later): a slab plus 3 m perimeter walls of the
+same thickness; the torsional radius ``r_t`` from the stiffness of the walls (proportional to their
+length), and the centre of mass and the radius of gyration ``l_s`` from the slab and the walls. Both
+ratios are dimensionless. Older versions used an area-moment proxy whose radius ratio fell with
+building size; ``shape.EC8(gdf, ec8_model="legacy")`` reproduces it. See the
+`Formulas page <https://geomaticscaminosupm.github.io/footprint_attributes/formulas.html>`_.
+
 Roof cluster labels
 -------------------
 

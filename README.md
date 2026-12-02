@@ -65,6 +65,8 @@ Step by step (what the notebook does): `get_footprints`, `run_height`, `run_year
 `roof_prepare` -> `roof_match` (map) -> `roof_finish`, `run_attributes`; each
 result is joined with `add_columns`.
 
+EC8 columns use the hollow-box model of `footprint_attributes` >= 1.1.1: `EC8_radiusRatio = r_t / l_s` (regular >= 1) and `EC8_eccentricityRatio = e / r_t` (<= 0.30), both dimensionless; see its Formulas page.
+
 Heights: the best available source per building wins (`height_source`); values
 below 2 m are invalid; a floor-count column that outranks the best height (e.g. `survey_n_floors` above
 `gba_height`) is converted with `floor_height`; `n_floors` comes from

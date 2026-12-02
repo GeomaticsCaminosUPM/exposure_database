@@ -21,14 +21,45 @@ ALIASES = {
 }
 
 
+def _tail_limit(x, ratio: float = 1.5):
+    """``(upper_limit, n_above)``: cap a histogram at the 99th percentile when a few extreme values
+    would stretch the axis (max above ``ratio`` times that percentile)."""
+    import numpy as np
+
+    q99 = float(np.quantile(x, 0.99))
+    if q99 > x.min() and float(x.max()) > ratio * q99:
+        return q99, int((x > q99).sum())
+    return float(x.max()), 0
+
+
+def _dominant_value(x, min_share: float = 0.10):
+    """``(centre, tolerance)`` of a value holding at least ``min_share`` of ``x``, else None.
+
+    The tolerance is 0.5% of the 1-99% range (at least 1e-6), so values that are numerically
+    equal or just a hair apart (e.g. 1e-9 versus 0) count as the same value. If all values
+    are the same there is nothing left to plot, so None is returned.
+    """
+    import numpy as np
+
+    q1, q99 = np.quantile(x, [0.01, 0.99])
+    tol = max(1e-6, 0.005 * float(q99 - q1))
+    codes = np.floor((x.to_numpy() - float(x.min())) / tol).astype(np.int64)
+    values, counts = np.unique(codes, return_counts=True)
+    top = values[counts.argmax()]
+    if counts.max() / len(x) < min_share or counts.max() == len(x):
+        return None
+    center = float(x[codes == top].median())
+    return center, tol
+
+
 def plot_summary(gdf, columns, title: str | None = None, ncols: int = 3, colors: dict | None = None):
     """Compact distribution figure instead of a table of statistics.
 
     Text/categorical columns (and integer columns with at most 12 values) become count bars,
-    numeric columns become histograms with the median marked. When at least 5% of a numeric
-    column is exactly 0 (e.g. setback indices) the zeros get their own cropped bar at the left
-    (with count and share) and the histogram shows only the non-zero values, so the zeros do not
-    squash the rest. Missing values are counted and
+    numeric columns become histograms with the median marked. When one value holds at least 10% of
+    a numeric column (0 for setback indices, 1 for EC8 compactness of square buildings) it gets its
+    own cropped bar at the low or high end (with count and share) and the histogram shows only the
+    other values, so the spike does not squash the rest. Missing values are counted and
     shown in the panel title. Colours are colourblind safe.
 
     Args:
@@ -67,37 +98,52 @@ def plot_summary(gdf, columns, title: str | None = None, ncols: int = 3, colors:
             ax.hist(s.astype(float), bins=np.arange(lo, hi + step + 1, step) - 0.5, color=blue, alpha=0.9)
             ax.xaxis.set_major_locator(MaxNLocator(integer=True, nbins=6))
         elif numeric and s.nunique() > 12:
-            n0 = int((s == 0).sum())
-            if n0 >= 0.05 * len(s):  # many exact zeros: a cropped "0" bar, histogram of the rest
-                nz = s[s != 0].astype(float)
-                bins = np.linspace(nz.min(), nz.max(), 25)
+            x = s.astype(float)
+            spike = _dominant_value(x)
+            if spike is not None:  # one value holds a big share: cropped bar + histogram of the rest
+                center, tol = spike
+                mask = (x - center).abs() <= tol
+                rest, n0 = x[~mask], int(mask.sum())
+                hi, n_cut = _tail_limit(rest)
+                shown = rest[rest <= hi]
+                bins = np.linspace(shown.min(), hi, 25)
                 bw = bins[1] - bins[0]
-                heights, _ = np.histogram(nz, bins=bins)
-                ax.hist(nz, bins=bins, color=blue, alpha=0.85)
+                heights, _ = np.histogram(rest, bins=bins)
+                ax.hist(shown, bins=bins, color=blue, alpha=0.85)
                 cap = max(heights.max(), 1) * 1.25
-                x0 = nz.min() - 1.5 * bw
+                left = center <= (float(shown.min()) + hi) / 2
+                x0 = shown.min() - 1.5 * bw if left else hi + 1.5 * bw
+                if n_cut:
+                    ax.text(0.99, 0.62, f"{n_cut:,} above {hi:.3g}\nnot shown", transform=ax.transAxes, ha="right",
+                            fontsize=7, color="#555")
                 ax.bar(x0, cap, width=0.9 * bw, color="#E69F00", edgecolor="#8a5a00")
                 for dy in (0.80, 0.86):  # break marks: the bar is taller than shown
                     ax.plot([x0 - 0.55 * bw, x0 + 0.55 * bw], [cap * (dy - 0.03), cap * (dy + 0.03)], color="white", lw=3)
-                ax.text(x0, cap * 1.03, f"{n0:,}\n{100 * n0 / len(s):.0f}%", ha="center", va="bottom", fontsize=8,
+                ax.text(x0, cap * 1.03, f"{n0:,}\n{100 * n0 / len(x):.0f}%", ha="center", va="bottom", fontsize=8,
                         fontweight="bold")
                 ax.set_ylim(0, cap * 1.32)
-                ax.axvline(float(nz.median()), color="#D55E00", lw=1.6)
-                ticks = [t for t in ax.get_xticks() if nz.min() <= t <= nz.max()]
-                ax.set_xticks([x0, *ticks])
-                ax.set_xticklabels(["0", *[f"{t:g}" for t in ticks]])
-                extra = f"  · non-zero median {nz.median():.3g}"
+                ax.axvline(float(rest.median()), color="#D55E00", lw=1.6)
+                ticks = [t for t in ax.get_xticks() if shown.min() <= t <= hi]
+                ax.set_xticks([x0, *ticks] if left else [*ticks, x0])
+                lab = "≈0" if abs(center) <= tol else f"{center:.3g}"
+                ax.set_xticklabels([lab, *[f"{t:g}" for t in ticks]] if left else [*[f"{t:g}" for t in ticks], lab])
+                extra = f"  · median of the rest {rest.median():.3g}"
             else:
-                ax.hist(s.astype(float), bins=24, color=blue, alpha=0.85)
-                ax.axvline(float(s.median()), color="#D55E00", lw=1.6)
-                extra = f"  · median {s.median():.3g}"
+                hi, n_cut = _tail_limit(x)
+                ax.hist(x[x <= hi], bins=24, color=blue, alpha=0.85)
+                ax.axvline(float(x.median()), color="#D55E00", lw=1.6)
+                if n_cut:
+                    ax.text(0.99, 0.62, f"{n_cut:,} above {hi:.3g}\nnot shown", transform=ax.transAxes, ha="right",
+                            fontsize=7, color="#555")
+                extra = f"  · median {x.median():.3g}"
         else:
             counts = s.astype(str).value_counts().sort_values()
             cc = [(colors or {}).get(k, blue) for k in counts.index]
             ax.barh(counts.index, counts.values, color=cc)
             for y, v in enumerate(counts.values):
                 ax.text(v, y, f" {v}", va="center", fontsize=8)
-        ax.set_title(col.replace("_", " ") + extra + (f"  ({missing} missing)" if missing else ""), fontsize=9)
+        sub = extra.replace("  · ", "") + (f"  ({missing} missing)" if missing else "")
+        ax.set_title(col.replace("_", " ") + (f"\n{sub}" if sub else ""), fontsize=9, linespacing=1.3)
         ax.tick_params(labelsize=8)
         for side in ("top", "right"):
             ax.spines[side].set_visible(False)

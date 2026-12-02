@@ -273,7 +273,7 @@ def thematic_topics(gdf: gpd.GeoDataFrame, rasters=None):
         counts = gdf["source"].value_counts()
         desc = "Footprints per source: " + ", ".join(f"{k} {v}" for k, v in counts.items())
         srcs = [c for c in cols if c.endswith("_height") or c.endswith("_n_floors")]
-        topics.append(Topic("Footprints", "source", ["source"], "2d", [], popup=["id", "source", *srcs[:6]],
+        topics.append(Topic("Footprints", "source", ["source"], "3d", [], popup=["id", "source", *srcs[:6]],
                             description=desc))
 
     # 2. height
@@ -293,7 +293,7 @@ def thematic_topics(gdf: gpd.GeoDataFrame, rasters=None):
         attrs = _has(cset, "roof_material", "roof_swir_albedo", "roof_ndbi", "roof_clay_ratio",
                      "roof_spectral_flatness", "roof_majority_fraction", "roof_shadow_dominated_flag",
                      "roof_classification_status", "roof_cluster_distance_margin", "roof_nodata_fraction")
-        topics.append(Topic("Roof", "roof_material", attrs, "2d", ["Roof class raster"],
+        topics.append(Topic("Roof", "roof_material", attrs, "3d", ["Roof class raster"],
                             available_rasters=["Roof class"], popup=roof,
                             basemap="satellite", description="Roof material per building and the roof class raster."))
 
