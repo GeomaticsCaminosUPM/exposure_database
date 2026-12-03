@@ -14,3 +14,4 @@ interactive maps; open it in Colab to run it.
    :maxdepth: 1
 
    San Francisco, Panama City <../examples/san_francisco_panama>
+   column_reference

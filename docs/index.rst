@@ -19,16 +19,16 @@ footprint attributes, saved as a single GeoPackage.**
      - Columns
    * - footprints
      - `footprint_downloaders <https://github.com/GeomaticsCaminosUPM/footprint_downloaders>`_
-     - ``id, source, footprint_height, num_floors, building_class``
+     - ``id``, ``geometry_source`` and the per-source ``<source>_height`` / ``<source>_n_floors`` (see :doc:`naming`)
    * - height
      - `building_height <https://github.com/GeomaticsCaminosUPM/building_height>`_
-     - ``height`` (fused estimate), ``height_*``
+     - ``height``, ``height_source``, ``height_column``, ``n_floors``, ``n_floors_source``, ``n_floors_column``
    * - roof
      - `roof_material <https://github.com/GeomaticsCaminosUPM/roof_material>`_
      - ``roof_*`` (``roof_material``: dark_shadow, metalic, light_concrete, asphalt)
    * - year
      - `building_year <https://github.com/GeomaticsCaminosUPM/building_year>`_
-     - ``first_construction_*`` / ``year_*``
+     - ``first_construction_year``, ``last_modification_year``, ``year``, ``year_source``
    * - attributes
      - `footprint_attributes <https://github.com/GeomaticsCaminosUPM/footprint_attributes>`_
      - EC8, GNDTII, position, bearing, shape indices
@@ -41,6 +41,7 @@ Maps use `fancymaps <https://github.com/GeomaticsCaminosUPM/fancymaps>`_.
 
    installation
    concepts
+   naming
    examples
    api/index
    license

@@ -31,8 +31,8 @@ and ``building_year.register_cadaster_year_provider``.
 Output
 ------
 
-One row per footprint in a single GeoPackage: ``id, source``, source height
-columns, ``height, height_source, n_floors, n_floors_source``,
+One row per footprint in a single GeoPackage: ``id, geometry_source``, source height
+columns, ``height, height_source, height_column, n_floors, n_floors_source, n_floors_column``,
 ``first_construction_year, last_modification_year, year, year_source``,
 ``roof_material`` and footprint attributes. Work files and caches go to
 ``<out stem>_work/`` (or ``cache_dir``).
@@ -48,6 +48,12 @@ length), and the centre of mass and the radius of gyration ``l_s`` from the slab
 ratios are dimensionless. Older versions used an area-moment proxy whose radius ratio fell with
 building size; ``shape.EC8(gdf, ec8_model="legacy")`` reproduces it. See the
 `Formulas page <https://geomaticscaminosupm.github.io/footprint_attributes/formulas.html>`_.
+
+Naming conventions
+------------------
+
+Column names, prefixes (``survey_``, ``cadaster_``, ...), priority lists and ids are described on the
+:doc:`naming` page.
 
 Roof cluster labels
 -------------------

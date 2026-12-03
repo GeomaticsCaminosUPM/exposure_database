@@ -86,18 +86,32 @@ def _align(result: pd.DataFrame, base: gpd.GeoDataFrame) -> pd.DataFrame:
 
 
 @_quiet
-def run_height(fp: gpd.GeoDataFrame, cache: Path, floor_height=None, sources=("gba", "microsoft")):
+def run_height(fp: gpd.GeoDataFrame, cache: Path, floor_height=None, sources=("gba", "microsoft"),
+               height_priority=None, n_floors_priority=None, good_heights=None, good_n_floors=None, source_names=None):
     """Heights: normalize names, complete from GBA/Microsoft, consolidate.
 
+    Column names are ``<source>_height`` (metres) and ``<source>_n_floors`` (floors), with ``survey_`` for
+    field surveys and ``cadaster_`` for the cadaster. ``height_priority`` and ``n_floors_priority`` (best
+    first) replace the defaults; a column in ``n_floors_priority`` is a floor count (multiplied by the
+    floor height when it ranks in ``height_priority``), the others are heights in metres.
+    ``good_heights`` / ``good_n_floors`` name the reliable columns for the floor-height statistics.
+    ``height_source`` / ``n_floors_source`` are source names (``photo``, ``cadaster``, ``vantor``, ``user_survey``,
+    ``overture``, ``osm``, ``gba``, ``microsoft``); a column with an unknown prefix is ``user_survey`` unless
+    ``source_names={column_or_prefix: name}`` says otherwise.
+
     Returns ``fp`` plus ``gba_height``/``microsoft_height`` (when looked up),
-    ``height``, ``height_source``, ``n_floors`` and ``n_floors_source``.
+    ``height``, ``height_source``, ``height_column``, ``n_floors``, ``n_floors_source`` and ``n_floors_column``.
     """
     from building_height import complete_heights, consolidate_heights, normalize_height_columns
 
-    g = normalize_height_columns(fp)
+    g = normalize_height_columns(fp, columns=[*(height_priority or []), *(n_floors_priority or [])])
     if sources:
-        g = complete_heights(g, cache_dir=cache / "height", sources=tuple(sources))
-    out = consolidate_heights(g, floor_height=floor_height)
+        g = complete_heights(g, cache_dir=cache / "height", sources=tuple(sources),
+                             height_priority=height_priority, n_floors_priority=n_floors_priority)
+    out = consolidate_heights(g, floor_height=floor_height, height_priority=height_priority,
+                              n_floors_priority=n_floors_priority, good_heights=good_heights,
+                              good_n_floors=good_n_floors,
+                              **({"source_names": source_names} if source_names else {}))
     print(floor_height_note(out), flush=True)
     return out
 
@@ -164,8 +178,17 @@ def roof_match(cfg, cluster_labels: dict[int, str] | None = None, auto_accept: b
                             title="Which roof material is each cluster?", unique=True)
 
 
+#: Columns of roof_material that only exist to run or audit the clustering: cluster numbers are arbitrary
+#: labels, the distances are in an abstract feature space and the shadow flag repeats the class.
+ROOF_INTERNAL = ("roof_majority_cluster", "roof_second_cluster", "roof_second_fraction",
+                 "roof_majority_pixel_count", "roof_cluster_distance_mean",
+                 "roof_cluster_distance_margin", "roof_shadow_dominated_flag", "roof_total_pixel_count",
+                 "roof_valid_pixel_count", "roof_nodata_fraction", "roof_classification_status")
+
+
 @_quiet
-def roof_finish(cfg, fp: gpd.GeoDataFrame, mapping: dict[int, str] | None = None) -> pd.DataFrame:
+def roof_finish(cfg, fp: gpd.GeoDataFrame, mapping: dict[int, str] | None = None,
+                keep_internal: bool = False) -> pd.DataFrame:
     """Label every footprint with ``mapping``; returns ``roof_*`` columns by id. Never opens a map.
 
     Args:
@@ -173,6 +196,9 @@ def roof_finish(cfg, fp: gpd.GeoDataFrame, mapping: dict[int, str] | None = None
         fp: Footprints.
         mapping: ``{cluster_id: label}`` from :func:`roof_match`. If None or incomplete, the
             brightness-based suggestion is used (with a warning).
+        keep_internal: Also keep the clustering internals (``ROOF_INTERNAL``). By default only columns
+            that mean something on their own are returned: the material, the share of roof pixels
+            in that class (empty when unclassified) and the spectral indices.
     """
     import roof_material as rm
 
@@ -184,7 +210,12 @@ def roof_finish(cfg, fp: gpd.GeoDataFrame, mapping: dict[int, str] | None = None
     df = pd.DataFrame(res.drop(columns="geometry", errors="ignore"))
     df["id"] = fp["id"].to_numpy()[df["id"].astype(int).to_numpy() - 1]
     df = df.drop_duplicates("id").set_index("id")
-    return df.rename(columns=lambda c: c if c.startswith("roof_") else f"roof_{c}")
+    df = df.rename(columns=lambda c: c if c.startswith("roof_") else f"roof_{c}")
+    if not keep_internal:
+        if "roof_majority_fraction" in df and "roof_material" in df:  # no label -> no share
+            df.loc[df["roof_material"].isna(), "roof_majority_fraction"] = float("nan")
+        df = df.drop(columns=[c for c in ROOF_INTERNAL if c in df.columns])
+    return df
 
 
 @_quiet

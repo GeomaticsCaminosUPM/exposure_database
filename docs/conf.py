@@ -84,3 +84,9 @@ intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
     "geopandas": ("https://geopandas.org/en/stable/", None),
 }
+
+# Column reference: regenerate the widget data from exposure_database.columns on every build.
+sys.path.insert(0, os.path.abspath("."))
+import build_column_reference  # noqa: E402
+
+build_column_reference.build()

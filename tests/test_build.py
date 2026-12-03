@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import geopandas as gpd
 import pandas as pd
 import pytest
@@ -108,3 +110,44 @@ def test_run_attributes_tolerates_missing_height():
     with pytest.warns(UserWarning, match="no height"):
         df = run_attributes(fp, ["EC8"], "height")
     assert list(df.index) == ["a", "b"]
+
+
+def test_build_passes_the_priority_lists_to_the_height_step(monkeypatch, tmp_path):
+    from exposure_database import modules
+
+    seen = {}
+
+    def height(fp, work, floor_height, sources, height_priority=None, n_floors_priority=None):
+        seen.update(h=height_priority, n=n_floors_priority)
+        return fp.assign(height=5.0, n_floors=2)
+
+    monkeypatch.setattr(modules, "run_height", height)
+    ed.build(footprints=_fp(), out=tmp_path / "e.gpkg", year=False, roof=False, attributes=False,
+             height_priority=["mine_height", "mine_floors"], n_floors_priority=["mine_floors"])
+    assert seen == {"h": ["mine_height", "mine_floors"], "n": ["mine_floors"]}
+
+
+def test_build_passes_source_names_and_names_the_user_source(monkeypatch, tmp_path):
+    from exposure_database import modules
+
+    seen = {}
+
+    def height(fp, work, floor_height, sources, source_names=None):
+        seen["names"] = source_names
+        return fp.assign(height=5.0, n_floors=2)
+
+    monkeypatch.setattr(modules, "run_height", height)
+    out = ed.build(footprints=_fp(), out=None, year=False, roof=False, attributes=False,
+                   source_names={"lidar": "vantor"}, user_source="my_survey")
+    assert seen["names"] == {"lidar": "vantor"}
+    assert set(out["geometry_source"]) == {"my_survey"} and "source" not in out
+
+
+def test_run_height_gives_source_names_and_columns():
+    from exposure_database.modules import run_height
+
+    fp = _fp().assign(lidar_height=[12.0] * len(_fp()))
+    out = run_height(fp, Path("."), sources=(), height_priority=["lidar_height"], source_names={"lidar": "vantor"})
+    assert set(out["height_source"]) == {"vantor"} and set(out["height_column"]) == {"lidar_height"}
+    out = run_height(fp, Path("."), sources=(), height_priority=["lidar_height"])
+    assert set(out["height_source"]) == {"user_survey"}

@@ -113,6 +113,108 @@ def size_attributes(fp: gpd.GeoDataFrame) -> pd.DataFrame:
     return out.round(3)
 
 
+def _pack(seg: np.ndarray, centre: np.ndarray) -> list[list[int]]:
+    """Pack ``(N, 4)`` segments (x1, y1, x2, y2 in metres) as integer decimetres relative to ``centre`` (N, 2)."""
+    rel = (seg - np.tile(centre, 2)) * 10.0
+    return [[int(round(v)) for v in row] for row in rel]
+
+
+def arrow_columns(fp: gpd.GeoDataFrame, height_column: str = "height", max_contacts: int = 8,
+                  force_percentile: float = 80.0, force_max_side_factor: float = 3.0) -> pd.DataFrame:
+    """Geometry of the arrows of the Building sizes and Block position topics (hidden ``_arr_*`` columns).
+
+    Every value is a flat list ``[x1, y1, x2, y2, ...]`` of segments in integer decimetres east/north of the
+    centre of the building's bounding box (see ``fancymaps.pack_segments``), so it can be drawn in the page
+    at its true place and length. It is computed from the footprint geometry, so it is not stored in the GeoPackage.
+
+    - ``_arr_L1`` / ``_arr_L2``: the two plan dimensions, through the centroid along the box axes.
+    - ``_arr_a1`` / ``_arr_a2``: the main rectangle of the footprint (placed at its own centre).
+    - ``_arr_b`` / ``_arr_c``: the dominant setback, at the setback itself (its own extent and centroid).
+    - ``_arr_forces``: one segment per touching wall (at the wall's midpoint) and ``_arr_resultant``: the net
+      force at the building centroid. All use the **same scale** (metres of arrow per unit of force): the one
+      at which the ``force_percentile``-th percentile (default 80) of the arrows, measured as force over the
+      longer plan side of their building, is as long as that side. The longer plan side is only a guide: the
+      other ~20% of arrows are longer and are not cut, only limited to ``force_max_side_factor`` (default 3) times
+      that side so an extreme force cannot draw an arrow across the neighbourhood.
+      Only the ``max_contacts`` largest contacts of a building are drawn.
+
+    Args:
+        fp: Footprints with a height column (missing heights use the median).
+        height_column: Column with heights in metres (weights the wall forces).
+        max_contacts: Contact arrows kept per building.
+        force_percentile: Percentile of force / plan side that sets the common arrow scale.
+        force_max_side_factor: Longest arrow, in times the longer plan side of its building.
+
+    Returns:
+        DataFrame indexed like ``fp`` with the ``_arr_*`` columns (None where not available). The common force
+        scale is in ``attrs["force_scale"]`` (metres per unit of force).
+    """
+    from footprint_attributes.geometry import min_bounding_box
+    from footprint_attributes.notebook_utils import basic_length_axis
+    from footprint_attributes.position import contact_force_vectors
+
+    g = _clean_utm(fp).reset_index(drop=True)
+    n = len(g)
+    bounds = g.geometry.bounds.to_numpy()
+    centre = np.column_stack([(bounds[:, 0] + bounds[:, 2]) / 2, (bounds[:, 1] + bounds[:, 3]) / 2])
+    L1, d1, L2, d2 = (np.asarray(v, float) for v in min_bounding_box(g))
+    ax = basic_length_axis(g, L1, d1, L2, d2)
+
+    def centered(anchor, vec):
+        anchor, vec = np.asarray(anchor, float), np.asarray(vec, float)
+        return np.hstack([anchor - vec / 2, anchor + vec / 2])
+
+    segs = {
+        "L1": centered(ax["centroids"], d1 * L1[:, None]),
+        "L2": centered(ax["centroids"], d2 * L2[:, None]),
+        "a1": centered(ax["a_centers"], d2 * np.asarray(ax["a1"], float)[:, None]),
+        "a2": centered(ax["a_centers"], d1 * np.asarray(ax["a2"], float)[:, None]),
+        "b": np.hstack([np.asarray(ax["b_start"], float), np.asarray(ax["b_start"], float) + np.asarray(ax["b_vector"], float)]),
+        "c": np.hstack([np.asarray(ax["c_start"], float), np.asarray(ax["c_start"], float) + np.asarray(ax["c_vector"], float)]),
+    }
+    out = pd.DataFrame({f"_arr_{k}": _pack(v, centre) for k, v in segs.items()}, index=range(n))
+
+    h = pd.to_numeric(fp[height_column], errors="coerce").to_numpy() if height_column in fp else np.full(n, np.nan)
+    g[height_column] = np.where(np.isnan(h), np.nanmedian(h) if np.isfinite(h).any() else 3.0, h)
+    edges, res = contact_force_vectors(g, height_column=height_column)
+    out["_arr_forces"], out["_arr_resultant"] = None, None
+    out.attrs["force_scale"] = 0.0
+    if len(edges):
+        side = np.maximum(L1, L2)
+        ev = np.vstack(edges["vector"].to_numpy()).astype(float)
+        rv = np.vstack(res["vector"].to_numpy()).astype(float)
+        ratio = np.concatenate([np.hypot(*ev.T) / side[edges["geom_id"].to_numpy()],
+                                np.hypot(*rv.T) / side[res["geom_id"].to_numpy()]])
+        top = float(np.percentile(ratio, force_percentile))
+        scale = 1.0 / top if top > 0 else 0.0   # same for all buildings
+        out.attrs["force_scale"] = float(scale)
+        out.attrs["force_longer_than_side_share"] = float((ratio * scale > 1.0).mean())
+        ea = np.vstack(edges["anchor"].to_numpy()).astype(float)
+        ids = edges["geom_id"].to_numpy()
+        def limited(vec, ids):  # same scale for all; only absurdly long arrows are shortened
+            v = vec * scale
+            length = np.maximum(np.hypot(*v.T), 1e-12)
+            return v * np.minimum(1.0, force_max_side_factor * side[ids] / length)[:, None]
+
+        ev_c, rv_c = limited(ev, ids), limited(rv, res["geom_id"].to_numpy())
+        mag = np.hypot(*ev.T)
+        forces: dict[int, list[int]] = {}
+        for i in np.unique(ids):
+            k = np.where(ids == i)[0]
+            k = k[np.argsort(-mag[k])][:max_contacts]
+            seg = np.hstack([ea[k], ea[k] + ev_c[k]])
+            forces[int(i)] = [v for row in _pack(seg, np.tile(centre[i], (len(k), 1))) for v in row]
+        ra = np.vstack(res["anchor"].to_numpy()).astype(float)
+        rids = res["geom_id"].to_numpy()
+        for j, i in enumerate(rids):
+            seg = np.hstack([ra[j], ra[j] + rv_c[j]])[None, :]
+            out.at[int(i), "_arr_resultant"] = _pack(seg, centre[int(i)][None, :])[0]
+        for i, v in forces.items():
+            out.at[i, "_arr_forces"] = v
+    out.index = fp.index
+    return out
+
+
 def force_attributes(fp: gpd.GeoDataFrame, height_column: str = "height") -> pd.DataFrame:
     """Direction and size of the net contact force of every building that touches another.
 
@@ -269,11 +371,11 @@ def thematic_topics(gdf: gpd.GeoDataFrame, rasters=None):
     topics = []
 
     # 1. footprints
-    if "source" in cset:
-        counts = gdf["source"].value_counts()
+    if "geometry_source" in cset:
+        counts = gdf["geometry_source"].value_counts()
         desc = "Footprints per source: " + ", ".join(f"{k} {v}" for k, v in counts.items())
         srcs = [c for c in cols if c.endswith("_height") or c.endswith("_n_floors")]
-        topics.append(Topic("Footprints", "source", ["source"], "3d", [], popup=["id", "source", *srcs[:6]],
+        topics.append(Topic("Footprints", "geometry_source", ["geometry_source"], "3d", [], popup=["id", "geometry_source", *srcs[:6]],
                             description=desc))
 
     # 2. height
@@ -281,7 +383,7 @@ def thematic_topics(gdf: gpd.GeoDataFrame, rasters=None):
     fsrc = [c for c in cols if c.endswith("_n_floors") and c not in ("n_floors",)]
     diffs = [c for c in cols if c.startswith("diff_") and c.endswith(tuple(hsrc)) or c == "height_source_range"]
     if "height" in cset:
-        attrs = _has(cset, "height", "n_floors", "height_source", "n_floors_source", *hsrc, *fsrc, *diffs)
+        attrs = _has(cset, "height", "n_floors", "height_source", "height_column", "n_floors_source", "n_floors_column", *hsrc, *fsrc, *diffs)
         topics.append(Topic("Height", "height", attrs, "3d", ["DTM hillshade", "Consolidated height"],
                             available_rasters=["DTM", "GBA", "Consolidated height"],
                             popup=attrs, description="Height per building, height rasters (GBA, consolidated), "
@@ -291,8 +393,7 @@ def thematic_topics(gdf: gpd.GeoDataFrame, rasters=None):
     roof = [c for c in cols if c.startswith("roof_") and c not in ("roof_building_id",)]
     if "roof_material" in cset:
         attrs = _has(cset, "roof_material", "roof_swir_albedo", "roof_ndbi", "roof_clay_ratio",
-                     "roof_spectral_flatness", "roof_majority_fraction", "roof_shadow_dominated_flag",
-                     "roof_classification_status", "roof_cluster_distance_margin", "roof_nodata_fraction")
+                     "roof_spectral_flatness", "roof_majority_fraction",)
         topics.append(Topic("Roof", "roof_material", attrs, "3d", ["Roof class raster"],
                             available_rasters=["Roof class"], popup=roof,
                             basemap="satellite", description="Roof material per building and the roof class raster."))
@@ -309,20 +410,21 @@ def thematic_topics(gdf: gpd.GeoDataFrame, rasters=None):
                             popup=attrs, description="First construction and last modification year per building, "
                             "per-source years and their differences, with year rasters."))
 
-    # 5. building sizes
+    # 5. building sizes: L1/L2 are arrows, a/b/c are dimension lines at the main shape and at the setback;
+    #    never coloured, told apart by pattern and thickness
     sz = [c for c in cols if c.startswith("size_")]
-    if "size_L1" in cset:
+    if "size_L1" in cset and "_arr_L1" in cset:
         arrows = [
-            Arrow("size_dir1", "size_L1", color=SIZE_COLORS["L1"], label="L1 (long side)", bidirectional=True, style="dimension"),
-            Arrow("size_dir2", "size_L2", color=SIZE_COLORS["L2"], label="L2 (short side)", bidirectional=True, style="dimension"),
+            Arrow(segments="_arr_L1", label="L1 (long side)", style="arrow", bidirectional=True, width=3.2),
+            Arrow(segments="_arr_L2", label="L2 (short side)", style="arrow", bidirectional=True, width=2.4, dash=(4, 3)),
+            Arrow(segments="_arr_a1", label="a1 (main shape)", style="dimension", width=2.6, dash=(0.4, 2.2), gray=0.25),
+            Arrow(segments="_arr_a2", label="a2 (main shape, other axis)", style="dimension", width=1.8, dash=(2.5, 2),
+                  gray=0.25, visible=False),
+            Arrow(segments="_arr_b", label="b (setback)", style="dimension", width=3.0, dash=(6, 2.5)),
+            Arrow(segments="_arr_c", label="c (setback depth)", style="dimension", width=1.3),
         ]
-        if "size_a1" in cset:
-            arrows.append(Arrow("size_dir1", "size_a1", color=SIZE_COLORS["a"], label="a1 (main body along L1)", style="dimension"))
-        if "size_b" in cset:
-            arrows.append(Arrow("size_b_dir", "size_b", color=SIZE_COLORS["b"], label="b (setback)", style="dimension"))
-            arrows.append(Arrow("size_c_dir", "size_c", color=SIZE_COLORS["c"], label="c (setback depth)", style="dimension"))
         topics.append(Topic("Building sizes", "size_L1", [c for c in sz if "dir" not in c], "2d", [], arrows=arrows,
-                            popup=sz, description="Plan dimensions: L1, L2, a, setback b/c (arrows at true length)."))
+                            popup=sz, description="Plan dimensions: L1, L2, a, setback b/c (at their true place and length)."))
 
     # 6. shape
     norms = [c for c in cols if c.split("_")[0] in ("EC8", "GNDTII", "ASCE7", "NTC23", "CSCR2010")
@@ -335,17 +437,15 @@ def thematic_topics(gdf: gpd.GeoDataFrame, rasters=None):
                             description="Shape regularity parameters by norm (EC8, GNDT-II, ASCE 7, NTC 23, "
                             "CSCR 2010) and their compliance."))
 
-    # 7. block position
+    # 7. block position: black arrows; individual contact forces thin and grey, the resultant thick and black
     pos = [c for c in cols if c == "blockPosition" or c.startswith("contact_")]
     if "blockPosition" in cset:
         arrows = []
-        if "contact_resultant_dir" in cset:
-            scale = 1.0
-            if "contact_force" in cset and gdf["contact_force"].notna().any():
-                q = float(gdf["contact_force"].quantile(0.95))
-                scale = 18.0 / q if q > 0 else 1.0
-            arrows = [Arrow("contact_resultant_dir", "contact_force", scale=scale, color=SIZE_COLORS["L1"],
-                            label="Net contact force (towards the touching neighbours)")]
+        if "_arr_forces" in cset:
+            arrows = [
+                Arrow(segments="_arr_forces", label="Contact forces", style="arrow", width=1.5, gray=0.55),
+                Arrow(segments="_arr_resultant", label="Resultant force", style="arrow", width=3.4, gray=0.0),
+            ]
         topics.append(Topic("Block position", "blockPosition", _has(cset, "blockPosition", "contact_force",
                             "contact_confinementRatio", "contact_angularAcc", "contact_angle"), "2d", [],
                             arrows=arrows, popup=pos,

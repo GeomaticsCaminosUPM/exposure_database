@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- New docs page **Column reference** (under Examples): searchable, clickable list of every column with its meaning, possible values, origin and the packages that generate it. Data in `exposure_database.columns` (`CATALOG`, `describe`, `columns_table`); `docs/build_column_reference.py` regenerates `columns.json` on every docs build.
+
+- BREAKING: `source` is now `geometry_source` (your layer: its own `geometry_source`/`source` values, else `user_survey`; `user_source=` renames it; `vantor=` is `vantor`). `height_source` / `n_floors_source` now hold the source NAME (`photo`, `cadaster`, `vantor`, `user_survey`, `overture`, `osm`, `gba`, `microsoft`; `height` for derived counts; `source_names=` names your own prefixes) and the new `height_column` / `n_floors_column` hold the column.
+
+- New docs page **Naming conventions** (`docs/naming.rst`, top-level in the sidebar) and a `## Naming conventions` cell in the example notebook: source prefixes (`survey_`, `cadaster_`, `photo_`, `vantor_`, `overture_`, `osm_`, `gba_`, `microsoft_`), quantities (`_height`, `_n_floors`, `_year`), result columns, priority lists and ids.
+
+- `ed.build` / `ed.run_height` take `height_priority` and `n_floors_priority`; `ed.get_footprints` / `ed.build` take `id_column`. Only repeated ids are suffixed (the old code renamed every id when one repeated). Naming convention documented.
+
+- Example notebook: the first code cell after the install defines `OUTPUT = Path("output")` and every file the notebook writes (`work/`, `exposure.gpkg`, `exposure_map.html`) goes below it, so a new project only needs that one name changed. No hard-coded output paths or city names in file names.
 - Documents the EC8 radius and eccentricity ratios of `footprint_attributes` 1.1.1 (perimeter-wall
   stiffness, mass of slab + walls); `EC8_radiusRatio` is regular when >= 1. Re-run `run_attributes` to refresh them.
 - Thematic final map (`ed.map(gdf, work=WORK)`): Topic dropdown with Footprints, Height (3D, GBA/consolidated

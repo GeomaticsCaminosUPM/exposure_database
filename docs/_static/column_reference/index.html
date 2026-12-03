@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Column reference</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" class="app">
+  <aside class="list-pane" aria-label="Columns">
+    <div class="controls">
+      <input id="q" type="search" placeholder="Search columns..." aria-label="Search columns" autocomplete="off">
+      <select id="group" aria-label="Filter by group"></select>
+      <div id="count" class="count" aria-live="polite"></div>
+    </div>
+    <ul id="list" class="list" role="listbox" aria-label="Column names"></ul>
+  </aside>
+  <main id="detail" class="detail" tabindex="-1" aria-live="polite">
+    <p class="hint">Select a column to see what it is, its possible values, where it comes from and which packages generate it.</p>
+  </main>
+</div>
+<script src="columns.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

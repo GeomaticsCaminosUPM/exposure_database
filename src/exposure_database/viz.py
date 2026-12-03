@@ -6,7 +6,7 @@ import geopandas as gpd
 
 #: Columns shown by default (keeps the embedded HTML light); others are dropped.
 MAP_COLUMNS = [
-    "id", "source", "height", "height_source", "n_floors", "year", "year_source",
+    "id", "geometry_source", "height", "height_source", "height_column", "n_floors", "n_floors_source", "year", "year_source",
     "first_construction_year", "last_modification_year", "roof_material", "blockPosition",
     "bearing", "EC8_eccentricityRatio", "EC8_radiusRatio", "EC8_compactness", "GNDTII_beta1_mainShapeSlenderness",
     "GNDTII_beta2_setbackRatio", "GNDTII_beta4_eccentricityRatio", "polsby_popper", "convex_hull_irregularity",
@@ -222,11 +222,22 @@ def map(gdf: gpd.GeoDataFrame | str, color_by: str | None = None, columns=None, 
         gdf = gpd.read_file(gdf)
     if rasters is None and work is not None:
         rasters = map_rasters(work, gdf)
-    from .thematic import derive_columns
+    from .thematic import arrow_columns, derive_columns
 
     gdf = derive_columns(gdf)
+    if topics == "auto" and "size_L1" in gdf.columns and not any(c.startswith("_arr_") for c in gdf.columns):
+        try:  # arrow geometry (sizes, contact forces) is drawn from the footprints; it is not saved in the gpkg
+            arrows = arrow_columns(gdf)
+            force_scale = arrows.attrs.get("force_scale", 0.0)
+            gdf = gdf.join(arrows)
+            gdf.attrs["force_scale"] = force_scale
+        except Exception as exc:  # footprint_attributes missing or failing: maps still work without arrows
+            import warnings
+
+            warnings.warn(f"arrow geometry skipped: {exc}")
     if columns not in (None, "all"):
         keep = [c for c in columns if c in gdf.columns]
+        keep += [c for c in gdf.columns if c.startswith("_arr_")]
         gdf = gdf[[*dict.fromkeys(["id", *keep]), "geometry"]] if "id" in gdf else gdf[[*keep, "geometry"]]
     color_by = color_by or ("height" if "height" in gdf else None)
     if color_by is not None and color_by not in gdf.columns:

@@ -29,6 +29,8 @@ def get_footprints(
     vantor=None,
     fill_gaps="auto",
     column_map=None,
+    id_column: str = "id",
+    user_source: str = "user_survey",
 ) -> gpd.GeoDataFrame:
     """Footprints (EPSG:4326, no overlaps) from an uploaded file and/or prioritized downloads.
 
@@ -44,9 +46,13 @@ def get_footprints(
         vantor: Vantor footprints (path or GeoDataFrame) you provide yourself.
         fill_gaps: ``"auto"``, True or False; see ``footprint_downloaders.download_footprints``.
         column_map: Rename ambiguous user columns, e.g. ``{"height": "survey_height"}``.
+        id_column: Column of your layer with the building id when it is not called ``id``. Your ids are
+            kept (repeats get a ``_2`` suffix, blanks ``user/<row>``).
+        user_source: ``geometry_source`` of your footprints when your layer has no ``geometry_source`` /
+            ``source`` column naming it (default ``"user_survey"``). A layer passed as ``vantor=`` is ``vantor``.
 
     Returns:
-        GeoDataFrame with a unique string ``id``, ``source``, the source value
+        GeoDataFrame with a unique string ``id``, ``geometry_source``, the source value
         columns that exist and ``geometry``.
     """
     from footprint_downloaders import download_footprints, load_user_footprints
@@ -54,18 +60,18 @@ def get_footprints(
     if footprints is None and aoi is None:
         raise ValueError("Provide `aoi` or `footprints`")
     if aoi is None:  # user footprints only: nothing to download
-        gdf = load_user_footprints(footprints, column_map=column_map)
+        gdf = load_user_footprints(footprints, column_map=column_map, id_column=id_column, user_source=user_source)
     else:
         gdf = download_footprints(
             _aoi_geometry(aoi), sources, user_footprints=footprints, vantor=vantor,
-            fill_gaps=fill_gaps, user_column_map=column_map, cache_dir=cache_dir,
+            fill_gaps=fill_gaps, user_column_map=column_map, user_id_column=id_column, user_source=user_source, cache_dir=cache_dir,
         )
     gdf = gdf.to_crs(4326)
     if "id" not in gdf.columns:
         gdf["id"] = [f"fp/{i}" for i in range(len(gdf))]
-    gdf["id"] = gdf["id"].astype(str)
-    if gdf["id"].duplicated().any():
-        gdf["id"] = [f"{i}_{n}" for n, i in enumerate(gdf["id"])]
+    from footprint_downloaders.schema import unique_ids
+
+    gdf["id"] = unique_ids(gdf["id"]).to_numpy()  # keeps your ids, suffixes only the repeats
     return gdf.reset_index(drop=True)
 
 
@@ -89,8 +95,13 @@ def build(
     vantor=None,
     fill_gaps="auto",
     column_map=None,
+    id_column: str = "id",
+    user_source: str = "user_survey",
     floor_height: float | None = None,
     height_sources=("gba", "microsoft"),
+    height_priority: list[str] | None = None,
+    n_floors_priority: list[str] | None = None,
+    source_names: dict[str, str] | None = None,
     cluster_labels: dict[int, str] | None = None,
     interactive: bool = False,
     use_cadaster_year: bool = True,
@@ -120,6 +131,15 @@ def build(
         attributes: ``True`` (default columns), ``False`` or a list of columns.
         sources: Footprint sources in priority order (cadaster, overture, osm, vantor, gba, microsoft).
         vantor: Your own Vantor footprints (path or GeoDataFrame).
+        id_column: Column of your footprints with the building id when it is not called ``id``.
+        user_source: ``geometry_source`` of your footprints when your layer has no ``geometry_source`` /
+            ``source`` column naming it (default ``"user_survey"``).
+        source_names: ``{column_or_prefix: source name}`` for your own height columns (``{"lidar": "vantor"}``);
+            an unknown prefix is ``user_survey``. ``height_source`` / ``n_floors_source`` hold these names.
+        height_priority: Columns that decide ``height``, best first (default: photo, cadaster, vantor,
+            cadaster counts, survey, ... gba, microsoft). A column also listed in ``n_floors_priority``
+            is a floor count and is multiplied by the floor height.
+        n_floors_priority: Floor-count columns, best first (default: cadaster, survey, overture, osm).
         fill_gaps: Add lower-priority footprints where yours seem missing.
         column_map: Rename ambiguous user columns, e.g. ``{"height": "survey_height"}``.
         floor_height: Metres per floor (default 2.9, or the median of cadaster/survey data when >= 50).
@@ -133,8 +153,8 @@ def build(
         height_kwargs, roof_kwargs, year_kwargs, attributes_kwargs: Extra arguments for each step.
 
     Returns:
-        GeoDataFrame, one row per footprint: ``id, source``, source value columns,
-        ``height, height_source, n_floors, n_floors_source``,
+        GeoDataFrame, one row per footprint: ``id, geometry_source``, source value columns,
+        ``height, height_source, height_column, n_floors, n_floors_source, n_floors_column``,
         ``first_construction_year, last_modification_year, year, year_source``,
         ``roof_material`` (+ ``roof_*``) and footprint-attribute columns.
     """
@@ -147,7 +167,7 @@ def build(
     )
     work.mkdir(parents=True, exist_ok=True)
     fp = get_footprints(footprints, aoi, sources, work / "footprints", vantor=vantor,
-                        fill_gaps=fill_gaps, column_map=column_map)
+                        fill_gaps=fill_gaps, column_map=column_map, id_column=id_column, user_source=user_source)
     result = fp
 
     def step(name, fn, *args, **kw):
@@ -158,6 +178,9 @@ def build(
 
     if height:
         r = step("height", modules.run_height, result, work, floor_height, height_sources,
+                 **{k: v for k, v in {"height_priority": height_priority,
+                                      "n_floors_priority": n_floors_priority,
+                                      "source_names": source_names}.items() if v is not None},
                  **(height_kwargs or {}))
         if r is not None:
             result = r
