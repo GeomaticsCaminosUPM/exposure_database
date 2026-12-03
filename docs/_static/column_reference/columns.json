@@ -1867,18 +1867,19 @@
    "dtype": "float",
    "unit": "dimensionless",
    "range": "",
-   "description": "Building height H / smallest plan dimension B (NTC 2023 §9.3.6). Plan-irregularity parameter of NTC-23 (Mexico).",
+   "description": "Building height divided by B = max(a1, a2), the larger of the two main-shape widths (the same a1, a2 as `sizeA1` / `sizeA2`). NTC 2023 §9.3.6 aspect ratio, limit 2.5.",
    "values": [],
    "produced_by": "footprint_attributes.shape.NTC23.heightSlenderness",
    "also_produced_by": [
     "exposure_database.run_attributes (calls footprint_attributes.run)"
    ],
    "derived_from": [
+    "height",
     "geometry"
    ],
    "legacy_names": [],
-   "notes": "Request all columns of the code with `attributes=['NTC23']`. Footprints are projected to a metric CRS first.",
-   "example": "NTC23_heightSlenderness = 0.12",
+   "notes": "NTC 2023 §9.3.6 defines B as the smallest plan dimension of the structural system. That is the main-shape width, B = max(a1, a2). Fallback: where a1 / a2 are undefined, B is the short side L2 of the minimum bounding rectangle. Needs a height column; skipped without one.",
+   "example": "NTC23_heightSlenderness = 2.4",
    "members": []
   },
   {

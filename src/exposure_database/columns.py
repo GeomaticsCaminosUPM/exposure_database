@@ -510,13 +510,24 @@ def _shape_entries() -> list[dict]:
         for param in norm.parameters.values():
             col = param.column_name
             full = col if col.startswith(f"{norm_name}_") else f"{norm_name}_{col}"
+            is_h = full == "NTC23_heightSlenderness"
             out.append(_entry(g, name=full, dtype="float", unit="dimensionless" if "Angle" not in col else "degrees",
-                              description=f"{param.description}. Plan-irregularity parameter of {names.get(norm_name, norm_name)}.",
+                              description=(
+                                  "Building height divided by B = max(a1, a2), the larger of the two main-shape widths "
+                                  "(the same a1, a2 as `sizeA1` / `sizeA2`). NTC 2023 §9.3.6 aspect ratio, limit 2.5."
+                                  if is_h else
+                                  f"{param.description}. Plan-irregularity parameter of {names.get(norm_name, norm_name)}."),
                               produced_by=f"{FA}.shape.{norm_name}.{param.name}",
-                              also_produced_by=[f"{ED}.run_attributes (calls {FA}.run)"], derived_from=["geometry"],
-                              notes=f"Request all columns of the code with `attributes=['{norm_name}']`. Footprints are projected "
-                                    "to a metric CRS first.",
-                              example=f"{full} = 0.12"))
+                              also_produced_by=[f"{ED}.run_attributes (calls {FA}.run)"],
+                              derived_from=["height", "geometry"] if is_h else ["geometry"],
+                              notes=(
+                                  "NTC 2023 §9.3.6 defines B as the smallest plan dimension of the structural system. That is "
+                                  "the main-shape width, B = max(a1, a2). Fallback: where a1 / a2 are undefined, B is the short side L2 "
+                                  "of the minimum bounding rectangle. Needs a height column; skipped without one."
+                                  if is_h else
+                                  f"Request all columns of the code with `attributes=['{norm_name}']`. Footprints are projected "
+                                  "to a metric CRS first."),
+                              example=f"{full} = {'2.4' if is_h else '0.12'}"))
             if param.limits is not None:
                 rows = _limit_values(param.limits)
                 out.append(_entry(g, name=f"compliance_{full}", dtype="float", unit="score", range="0 to 100",
