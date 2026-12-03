@@ -19,35 +19,37 @@ def _gdf(**cols):
 
 def test_derive_height_and_year_diffs():
     g = _gdf(overture_height=[10.0, 6.0], gba_height=[8.0, np.nan], cadaster_year=[1990, 1980],
-             first_construction_wsf=[1985, 1985], first_construction_year=[1985, 1990],
-             last_modification_year=[2000, 1990])
+             wsf_firstConstructionYear=[1985, 1985], rs_firstConstructionYear=[1985, 1990],
+             rs_lastModificationYear=[2000, 1990])
     out = derive_columns(g)
-    assert out["diff_overture_height_minus_gba_height"].iloc[0] == 2.0
-    assert np.isnan(out["diff_overture_height_minus_gba_height"].iloc[1])
-    assert out["diff_year_cadaster_minus_wsf"].tolist() == [5, -5]
-    assert out["modification_span_years"].tolist() == [15, 0]
+    assert out["diff_overtureHeightMinusGbaHeight"].iloc[0] == 2.0
+    assert np.isnan(out["diff_overtureHeightMinusGbaHeight"].iloc[1])
+    assert out["diff_yearCadasterMinusWsf"].tolist() == [5, -5]
+    assert out["heightSourceRange"].iloc[0] == 2.0
+    # the first construction year comes from the best source: cadaster_year (1990, 1980) beats the remote-sensing one
+    assert out["modificationSpanYears"].tolist() == [10, 10]
 
 
 def test_sizes_of_rectangles():
     g = gpd.GeoDataFrame({"id": [1]}, geometry=[box(0, 0, 30, 10)], crs=32617).to_crs(4326)
     s = size_attributes(g)
-    assert s["size_L1"].iloc[0] == pytest.approx(30, abs=0.3)
-    assert s["size_L2"].iloc[0] == pytest.approx(10, abs=0.3)
+    assert s["sizeL1"].iloc[0] == pytest.approx(30, abs=0.3)
+    assert s["sizeL2"].iloc[0] == pytest.approx(10, abs=0.3)
     # the long side runs east-west: bearing 90 or 270
-    assert round(s["size_dir1"].iloc[0]) % 180 == 90
+    assert round(s["sizeDir1"].iloc[0]) % 180 == 90
 
 
 def test_force_direction_points_to_neighbour():
     g = _gdf(height=[10.0, 10.0])
     f = force_attributes(g, "height")
-    assert f["contact_resultant_dir"].iloc[0] == pytest.approx(90, abs=2)   # a touches b on its east side
-    assert f["contact_resultant_dir"].iloc[1] == pytest.approx(270, abs=2)  # b touches a on its west side
+    assert f["contactResultantDir"].iloc[0] == pytest.approx(90, abs=2)   # a touches b on its east side
+    assert f["contactResultantDir"].iloc[1] == pytest.approx(270, abs=2)  # b touches a on its west side
 
 
 def test_topics_follow_columns():
-    g = derive_columns(_gdf(geometry_source=["overture", "gba"], height=[10.0, 6.0], overture_height=[10.0, 6.0],
+    g = derive_columns(_gdf(geometrySource=["overture", "gba"], height=[10.0, 6.0], overture_height=[10.0, 6.0],
                             gba_height=[9.0, 6.0], blockPosition=["lateral", "lateral"],
-                            contact_force=[1.0, 2.0], _arr_forces=[[0, 0, 10, 0], None], _arr_resultant=[[0, 0, 10, 0], None]))
+                            contactForce=[1.0, 2.0], _arr_forces=[[0, 0, 10, 0], None], _arr_resultant=[[0, 0, 10, 0], None]))
     names = [t.name for t in thematic_topics(g)]
     assert names == ["Footprints", "Height", "Block position"]
     bp = thematic_topics(g)[-1]

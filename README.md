@@ -10,11 +10,11 @@ construction year and seismic footprint attributes.
 
 ```
 AOI (fancymaps.select_aoi: file | place | bbox, accepted on a map)
-  -> footprints   user file > cadaster > overture > osm > vantor > gba > microsoft (no overlaps, gaps filled)
-  -> heights      photo_height > cadaster_height > vantor_height > cadaster_n_floors > survey_height > survey_n_floors > overture_height/n_floors > osm_height/n_floors > gba_height > microsoft_height
-                  => height, height_source, n_floors
-  -> year         cadaster_year, else remote sensing => first_construction_year, last_modification_year, year
-  -> roof         K-means ids 0..3 matched to labels on an interactive map => roof_material
+  -> footprints   your layer > cadaster > overture > osm > vantor > gba > microsoft (no overlaps)
+  -> heights      photo_height > cadaster_height > vantor_height > cadaster_nFloors > survey_height > survey_nFloors > overture_height/nFloors > osm_height/nFloors > gba_height > microsoft_height
+                  => height, heightSource, nFloors
+  -> year         cadaster > survey > remote sensing => year, yearSource (+ rs_firstConstructionYear, rs_lastModificationYear)
+  -> roof         K-means ids 0..3 matched to labels on an interactive map => rs_roof, rs_roofShare, rs_clayRatio
   -> attributes   footprint_attributes shape columns (EC8, GNDTII, position, ...)
   -> exposure.gpkg + thematic 3D/2D map (topics: footprints, height, roof, year, sizes, shape, block position)
 ```
@@ -22,11 +22,11 @@ AOI (fancymaps.select_aoi: file | place | bbox, accepted on a map)
 | Step | Package | Columns |
 |---|---|---|
 | AOI | [fancymaps](https://github.com/GeomaticsCaminosUPM/fancymaps) `select_aoi` | accepted polygon |
-| footprints | [footprint_downloaders](https://github.com/GeomaticsCaminosUPM/footprint_downloaders) | `id, geometry_source`, source value columns |
-| heights | [building_height](https://github.com/GeomaticsCaminosUPM/building_height) | `height, height_source, height_column, n_floors, n_floors_source, n_floors_column` |
-| year | [building_year](https://github.com/GeomaticsCaminosUPM/building_year) | `first_construction_year, last_modification_year, year, year_source` |
-| roof | [roof_material](https://github.com/GeomaticsCaminosUPM/roof_material) | `roof_material` (dark_shadow, metalic, light_concrete, asphalt) |
-| attributes | [footprint_attributes](https://github.com/GeomaticsCaminosUPM/footprint_attributes) | EC8, GNDTII, position, bearing, shape indices |
+| footprints | [footprint_downloaders](https://github.com/GeomaticsCaminosUPM/footprint_downloaders) | `id, geometrySource`, source value columns |
+| heights | [building_height](https://github.com/GeomaticsCaminosUPM/building_height) | `height, heightSource, heightColumn, nFloors, nFloorsSource, nFloorsColumn` |
+| year | [building_year](https://github.com/GeomaticsCaminosUPM/building_year) | `year, yearSource, rs_firstConstructionYear, rs_lastModificationYear` |
+| roof | [roof_material](https://github.com/GeomaticsCaminosUPM/roof_material) | `rs_roof` (dark_shadow, metalic, light_concrete, asphalt), `rs_roofShare`, `rs_clayRatio` (SWIR1/SWIR2 ratio, the paint-, sun-, moisture- and vegetation-dependent indices are not provided) |
+| attributes | [footprint_attributes](https://github.com/GeomaticsCaminosUPM/footprint_attributes) | EC8, GNDTII, ASCE7, NTC23, CSCR2010, `polsbyPopper`, `blockPosition`, `sizeL1` ... |
 
 Maps use [fancymaps](https://github.com/GeomaticsCaminosUPM/fancymaps).
 
@@ -53,7 +53,8 @@ ed.map(gdf, color_by="height")                               # 3D map, colour-by
 ```
 
 ```python
-ed.build(aoi, footprints="mine.gpkg")                    # own footprints first, gaps filled from downloads
+ed.build(aoi, footprints="mine.gpkg")                    # only your footprints (nothing is downloaded)
+ed.build(aoi, footprints="mine.gpkg", sources=["overture", "osm"])   # yours first, gaps filled from downloads
 ed.build(aoi, sources=["overture", "osm"])               # priority-ordered download sources
 ed.build(aoi, vantor="vantor.gpkg")                      # your own Vantor footprints
 ed.build(aoi, floor_height=3.0, height_sources=())      # floor height; skip GBA/Microsoft completion
@@ -62,65 +63,30 @@ ed.build(aoi, roof=False, year=False, attributes=["EC8"])
 ```
 
 Step by step (what the notebook does): `get_footprints`, `run_height`, `run_year`,
-`roof_prepare` -> `roof_match` (map) -> `roof_finish`, `run_attributes`; each
+`roof_prepare` -> `roof_match` (map) -> `roof_finish`, `run_attributes`. Each
 result is joined with `add_columns`.
 
-EC8 columns use the hollow-box model of `footprint_attributes` >= 1.1.1: `EC8_radiusRatio = r_t / l_s` (regular >= 1) and `EC8_eccentricityRatio = e / r_t` (<= 0.30), both dimensionless; see its Formulas page.
+EC8 columns use the hollow-box model of `footprint_attributes` >= 1.1.1: `EC8_radiusRatio = r_t / l_s` (regular >= 1) and `EC8_eccentricityRatio = e / r_t` (<= 0.30), both dimensionless. See its Formulas page.
 
-Heights: the best available source per building wins (`height_source`); values
-below 2 m are invalid; a floor-count column that outranks the best height (e.g. `survey_n_floors` above
-`gba_height`) is converted with `floor_height`; `n_floors` comes from
-cadaster/survey/overture/osm floors, else `height / floor_height` (2.9 m, or the median
-of good-quality data, never GBA/Microsoft, when >= 50 buildings have it). Years: `year` is the more recent of `first_construction_year` and
-`last_modification_year`.
+Heights: the best available source per building wins (`heightSource`). Values below 2 m are invalid.
+A floor-count column that outranks the best height is converted with the floor height. `nFloors` comes from the
+trusted counts (cadaster, survey, Overture, OSM), else `height / floor height` (2.9 m, or the median of
+trusted data when >= 50 buildings have it). Years: `year` is the more recent of the first construction and the last modification year of the best
+tier (cadaster > survey > remote sensing, `yearSource`).
 
 ## Naming conventions
 
-Full page: [Naming conventions](https://geomaticscaminosupm.github.io/exposure_database/naming.html).
-Every column with its values and origin: [Column reference](https://geomaticscaminosupm.github.io/exposure_database/column_reference.html).
+Words are camelCase and an underscore only separates a prefix (`rs_` remote sensing, `survey_`, `cadaster_`,
+`photo_`, `vantor_`, `overture_`, `osm_`, `gba_`, `microsoft_`, `wsf_`, `ghsl_`, a norm such as `EC8_`) from the
+quantity: `survey_nFloors`, `gba_height`, `rs_roof`, `EC8_radiusRatio`. Final values have no prefix (`height`,
+`nFloors`, `year`, `geometrySource`).
 
-Source columns are named `<source>_<quantity>`:
+- [Naming conventions](https://geomaticscaminosupm.github.io/exposure_database/naming.html): the full rules, the footprint source priority,
+  the height and floor priority lists, how a column with your own prefix (`lidar_height`) is handled, the year tiers and the old-name table.
+- [Column reference](https://geomaticscaminosupm.github.io/exposure_database/column_reference.html): every column with its values and origin
+  (under Naming conventions in the docs).
 
-| Prefix | Where the value comes from |
-|---|---|
-| `survey_` | your own **field survey** |
-| `cadaster_` | the **cadaster** / land registry |
-| `photo_` | photogrammetry: drone or aerial photos, point clouds, lidar (old name `drone_`) |
-| `vantor_` | Vantor (you provide the footprints or heights) |
-| `overture_`, `osm_`, `gba_`, `microsoft_` | open datasets that are downloaded |
-
-| Suffix | Meaning |
-|---|---|
-| `_height` | height in metres (values below 2 m are invalid) |
-| `_n_floors` | count of floors (values below 1 are invalid) |
-| `_year`, `_first_construction_year`, `_last_modification_year` | years |
-
-Examples: `survey_height`, `survey_n_floors`, `cadaster_n_floors`, `cadaster_year`, `photo_height`. Old names
-are renamed with a warning (`drone_height` to `photo_height`, `catastro_*` and `cadastre_*` to `cadaster_*`);
-ambiguous ones such as `height` or `num_floors` are never guessed: map them, for example
-`column_map={"height": "survey_height"}`.
-
-**Two priority lists, best source first, both configurable.** The defaults are
-
-```
-height_priority   = photo_height, cadaster_height, vantor_height, cadaster_n_floors, survey_height, survey_n_floors,
-                    overture_height, overture_n_floors, osm_height, osm_n_floors, gba_height, microsoft_height
-n_floors_priority = cadaster_n_floors, survey_n_floors, overture_n_floors, osm_n_floors
-```
-
-- A column listed in `n_floors_priority` **is a count of floors**. A column listed only in `height_priority` **is a
-  height in metres**.
-- `height` is the first valid column of `height_priority`; a floor count that ranks there is multiplied by the
-  floor height. `height_source` is the source name (`photo`, `cadaster`, `vantor`, `user_survey`, `overture`, `osm`, `gba`,
-  `microsoft`; unknown prefixes are `user_survey`, or pass `source_names=`) and `height_column` the column used.
-- `n_floors` is the first valid count of `n_floors_priority`; if there is none it is `round(height / floor height)`
-  and `n_floors_source` / `n_floors_column` are `height`.
-- The floor height is 2.9 m, or the median `height / n_floors` of the buildings that have a reliable count and a
-  reliable height (at least 50 of them; never GBA, Microsoft, Overture or OSM). The reliable columns are
-  `good_n_floors` (default `cadaster_n_floors`, `survey_n_floors`) and `good_heights` (default `photo_height`,
-  `cadaster_height`, `vantor_height`, `survey_height`).
-
-Use your own columns or order by passing the lists:
+Both priority lists can be replaced:
 
 ```python
 ed.run_height(fp, WORK, height_priority=["lidar_height", "pisos_catastro", "survey_height"],
@@ -128,11 +94,8 @@ ed.run_height(fp, WORK, height_priority=["lidar_height", "pisos_catastro", "surv
                     good_heights=["lidar_height", "survey_height"], good_n_floors=["pisos_catastro"])
 ```
 
-**Ids.** A footprint layer you provide can have an `id` column (or name it with `id_column="refcat"`). Your ids
-are kept as strings; blanks become `user/<row>` and repeated ids get a `_2`, `_3` suffix. Downloaded footprints
-get `<source>/<number>`.
-
-The same lists go to `ed.build(..., height_priority=..., n_floors_priority=..., id_column=...)`.
+The same lists go to `ed.build(..., height_priority=..., n_floors_priority=..., id_column=..., source_names=...)`. Old
+snake_case names of your own columns are renamed with a warning.
 
 Cadaster plug-in (e.g. Spain): `footprint_downloaders.register_cadaster(...)` for
 footprints/heights and `building_year.register_cadaster_year_provider(fn)` for years.
@@ -152,6 +115,6 @@ uv run pytest
 ```
 
 `[tool.uv.sources]` points to sibling checkouts (`../footprint_downloaders`, ...)
-for local development; pip/Colab installs use the GitHub URLs.
+for local development. Pip/Colab installs use the GitHub URLs.
 
 License: EUPL-1.2.

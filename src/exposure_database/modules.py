@@ -13,8 +13,8 @@ import shapely
 
 #: Default footprint_attributes columns (shorthands accepted by footprint_attributes.run).
 DEFAULT_ATTRIBUTES = [
-    "EC8", "GNDTII", "ASCE7", "NTC23", "CSCR2010", "position", "bearing", "polsby_popper",
-    "convex_hull_irregularity", "inertia_circle_ratio",
+    "EC8", "GNDTII", "ASCE7", "NTC23", "CSCR2010", "position", "bearing", "polsbyPopper",
+    "convexHullIrregularity", "inertiaCircleRatio",
 ]
 #: Roof labels the K-means cluster ids 0..3 must be matched to.
 ROOF_LABELS = ["dark_shadow", "metalic", "light_concrete", "asphalt"]
@@ -90,17 +90,17 @@ def run_height(fp: gpd.GeoDataFrame, cache: Path, floor_height=None, sources=("g
                height_priority=None, n_floors_priority=None, good_heights=None, good_n_floors=None, source_names=None):
     """Heights: normalize names, complete from GBA/Microsoft, consolidate.
 
-    Column names are ``<source>_height`` (metres) and ``<source>_n_floors`` (floors), with ``survey_`` for
+    Column names are ``<source>_height`` (metres) and ``<source>_nFloors`` (floors), with ``survey_`` for
     field surveys and ``cadaster_`` for the cadaster. ``height_priority`` and ``n_floors_priority`` (best
     first) replace the defaults; a column in ``n_floors_priority`` is a floor count (multiplied by the
     floor height when it ranks in ``height_priority``), the others are heights in metres.
     ``good_heights`` / ``good_n_floors`` name the reliable columns for the floor-height statistics.
-    ``height_source`` / ``n_floors_source`` are source names (``photo``, ``cadaster``, ``vantor``, ``user_survey``,
+    ``heightSource`` / ``nFloorsSource`` are source names (``photo``, ``cadaster``, ``vantor``, ``user_survey``,
     ``overture``, ``osm``, ``gba``, ``microsoft``); a column with an unknown prefix is ``user_survey`` unless
     ``source_names={column_or_prefix: name}`` says otherwise.
 
     Returns ``fp`` plus ``gba_height``/``microsoft_height`` (when looked up),
-    ``height``, ``height_source``, ``height_column``, ``n_floors``, ``n_floors_source`` and ``n_floors_column``.
+    ``height``, ``heightSource``, ``heightColumn``, ``nFloors``, ``nFloorsSource`` and ``nFloorsColumn``.
     """
     from building_height import complete_heights, consolidate_heights, normalize_height_columns
 
@@ -122,33 +122,50 @@ def floor_height_note(gdf) -> str:
     if fh is None:
         return "Floor height: not available"
     why = {"user": "given by you",
-           "median": f"median height / n_floors of {n} buildings with surveyed or cadaster floor counts and good-quality heights",
-           "default": f"default (only {n} good-quality buildings; the median needs at least 50)"}.get(src, str(src))
+           "median": f"median height per floor of {n} buildings with a trusted floor count and a trusted height "
+                     "(cadaster, survey, Overture or OSM counts)",
+           "default": f"default: only {n} buildings have both a trusted floor count and a trusted height; "
+                      "the median needs at least 50"}.get(src, str(src))
     return f"Floor height used: {fh:.2f} m ({why})"
 
 
 @_quiet
 def run_year(fp: gpd.GeoDataFrame, out: Path, use_cadaster=True, config=None) -> pd.DataFrame:
-    """Years (building_year.assign_years): first_construction_year, last_modification_year, year."""
+    """Years (building_year.assign_years): ``year`` and ``yearSource`` plus the remote-sensing ``rs_*`` years.
+
+    ``rs_firstConstructionYear`` / ``rs_lastModificationYear`` hold only remote-sensing values (empty where a
+    cadaster or survey year decided); ``year`` and ``yearSource`` carry the cadaster > survey > remote sensing rule.
+    """
     from building_year import assign_years
 
     res = assign_years(fp, output_dir=out / "year", id_field="id", use_cadaster=use_cadaster, config=config)
-    keep = ["first_construction_year", "last_modification_year", "year", "year_source"]
+    keep = ["year", "yearSource", "rs_firstConstructionYear", "rs_lastModificationYear"]
     # per-source years (WSF, GHSL, cadaster, survey) and their agreement feed the Year topic
-    extra = ["first_construction_wsf", "first_construction_ghsl", "first_construction_difference",
-             "construction_date_agreement", "cadaster_year", "survey_year"]
+    extra = ["wsf_firstConstructionYear", "ghsl_firstConstructionYear", "rs_firstConstructionDifference",
+             "rs_constructionDateAgreement", "cadaster_year", "survey_year"]
     df = _align(res, fp)
     return df[keep + [c for c in extra if c in df.columns and c not in keep]]
 
 
 @_quiet
-def roof_prepare(fp: gpd.GeoDataFrame, out: Path, **kw):
-    """Imagery, fusion and K-means for the footprints (stops before labelling)."""
+def roof_prepare(fp: gpd.GeoDataFrame, out: Path, aoi=None, **kw):
+    """Imagery, fusion and K-means for the footprints (stops before labelling).
+
+    Args:
+        fp: Footprints with ``id``.
+        out: Work directory (files go to ``out/roof``).
+        aoi: AOI (bbox, geometry, GeoDataFrame or selector). The imagery and the roof rasters
+            (class, clay ratio) cover its bounds united with the footprints'; default the footprints.
+        **kw: Extra ``roof_material.prepare`` options.
+    """
     import roof_material as rm
 
+    from .thematic import _union_bounds, aoi_bounds
+
     # roof_material needs integer ids; they are mapped back in :func:`roof_finish`
-    rfp = gpd.GeoDataFrame({"id": range(1, len(fp) + 1)}, geometry=fp.geometry.to_numpy(), crs=fp.crs)
-    return rm.prepare(aoi=tuple(fp.total_bounds), buildings=rfp, output_dir=out / "roof", **kw)
+    rfp = gpd.GeoDataFrame({"id": range(1, len(fp) + 1)}, geometry=fp.to_crs(4326).geometry.to_numpy(), crs=4326)
+    bounds = _union_bounds(tuple(float(v) for v in rfp.total_bounds), aoi_bounds(aoi))
+    return rm.prepare(aoi=bounds, buildings=rfp, output_dir=out / "roof", **kw)
 
 
 def suggest_roof_labels(cfg) -> dict[int, str]:
@@ -180,16 +197,21 @@ def roof_match(cfg, cluster_labels: dict[int, str] | None = None, auto_accept: b
 
 #: Columns of roof_material that only exist to run or audit the clustering: cluster numbers are arbitrary
 #: labels, the distances are in an abstract feature space and the shadow flag repeats the class.
-ROOF_INTERNAL = ("roof_majority_cluster", "roof_second_cluster", "roof_second_fraction",
-                 "roof_majority_pixel_count", "roof_cluster_distance_mean",
-                 "roof_cluster_distance_margin", "roof_shadow_dominated_flag", "roof_total_pixel_count",
-                 "roof_valid_pixel_count", "roof_nodata_fraction", "roof_classification_status")
+ROOF_INTERNAL = ("rs_roofMajorityCluster", "rs_roofSecondCluster", "rs_roofSecondShare",
+                 "rs_roofMajorityPixelCount", "rs_roofClusterDistanceMean",
+                 "rs_roofClusterDistanceMargin", "rs_roofShadowDominated", "rs_roofTotalPixelCount",
+                 "rs_roofValidPixelCount", "rs_roofNodataFraction", "rs_roofClassificationStatus")
+
+
+#: Roof indices that depend on paint, sun/shade, moisture or nearby vegetation. Removed from roof_material;
+#: dropped here too so an older roof_material install does not put them back in the database.
+ROOF_RETIRED = ("rs_swirAlbedo", "rs_ndbi", "rs_ndvi", "rs_brightness", "rs_spectralFlatness")
 
 
 @_quiet
 def roof_finish(cfg, fp: gpd.GeoDataFrame, mapping: dict[int, str] | None = None,
                 keep_internal: bool = False) -> pd.DataFrame:
-    """Label every footprint with ``mapping``; returns ``roof_*`` columns by id. Never opens a map.
+    """Label every footprint with ``mapping``; returns ``rs_*`` roof columns by id. Never opens a map.
 
     Args:
         cfg: Config from :func:`roof_prepare`.
@@ -209,11 +231,12 @@ def roof_finish(cfg, fp: gpd.GeoDataFrame, mapping: dict[int, str] | None = None
     res = rm.finish(cfg)
     df = pd.DataFrame(res.drop(columns="geometry", errors="ignore"))
     df["id"] = fp["id"].to_numpy()[df["id"].astype(int).to_numpy() - 1]
-    df = df.drop_duplicates("id").set_index("id")
-    df = df.rename(columns=lambda c: c if c.startswith("roof_") else f"roof_{c}")
+    df = df.drop_duplicates("id").set_index("id").drop(columns="building_id", errors="ignore")
+    df = df.rename(columns=lambda c: c if c.startswith("rs_") else f"rs_{c}")
+    df = df.drop(columns=[c for c in df.columns if c in ROOF_RETIRED or (c.startswith("rs_B") and c[3:].rstrip("A").isdigit())])
     if not keep_internal:
-        if "roof_majority_fraction" in df and "roof_material" in df:  # no label -> no share
-            df.loc[df["roof_material"].isna(), "roof_majority_fraction"] = float("nan")
+        if "rs_roofShare" in df and "rs_roof" in df:  # no label -> no share
+            df.loc[df["rs_roof"].isna(), "rs_roofShare"] = float("nan")
         df = df.drop(columns=[c for c in ROOF_INTERNAL if c in df.columns])
     return df
 
@@ -226,7 +249,7 @@ def run_attributes(fp: gpd.GeoDataFrame, columns=None, height_column: str | None
         fp: Footprints with ``id`` (and the height column if given).
         columns: footprint_attributes columns/norms (default :data:`DEFAULT_ATTRIBUTES`).
         height_column: Height column used by the position step.
-        sizes: Also add ``size_*`` (L1, L2, a, b, c, directions) and ``contact_resultant*`` columns.
+        sizes: Also add ``sizeL1``, ``sizeL2``, ``sizeA1``... (plan dimensions) and ``contactResultant*`` columns.
     """
     import footprint_attributes
 
@@ -248,8 +271,9 @@ def run_attributes(fp: gpd.GeoDataFrame, columns=None, height_column: str | None
             h = h.fillna(fill)
         gdf[height_column] = h.to_numpy()
         cfg["position"] = {"height_column": height_column}
+        gdf["height"] = h.to_numpy()  # NTC23_heightSlenderness reads the height from a column called "height"
     res = footprint_attributes.run(gdf, config=cfg, **kw)
-    df = _align(res, fp).drop(columns=[height_column] if height_column else [], errors="ignore")
+    df = _align(res, fp).drop(columns=[c for c in (height_column, "height") if c], errors="ignore")
     if sizes:  # plan dimensions and contact-force vectors for the thematic map (arrows)
         from .thematic import force_attributes, size_attributes
 

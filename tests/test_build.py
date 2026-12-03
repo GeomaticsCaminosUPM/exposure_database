@@ -38,7 +38,7 @@ def test_build_runs_steps_in_order_and_merges(tmp_path, monkeypatch):
 
     def height(fp, work, floor_height, sources):
         calls.append("height")
-        return fp.assign(height=5.0, n_floors=2)
+        return fp.assign(height=5.0, nFloors=2)
 
     def year(fp, work, use_cadaster):
         calls.append("year")
@@ -53,15 +53,15 @@ def test_build_runs_steps_in_order_and_merges(tmp_path, monkeypatch):
     monkeypatch.setattr(modules, "roof_match", lambda cfg, labels, auto_accept: M())
     monkeypatch.setattr(
         modules, "roof_finish",
-        lambda cfg, fp, m: pd.DataFrame({"roof_material": "asphalt"}, index=fp["id"].rename("id")),
+        lambda cfg, fp, m: pd.DataFrame({"rs_roof": "asphalt"}, index=fp["id"].rename("id")),
     )
     monkeypatch.setattr(
         modules, "run_attributes",
-        lambda *a, **k: calls.append("attrs") or pd.DataFrame({"polsby_popper": 1.0}, index=_fp()["id"].rename("id")),
+        lambda *a, **k: calls.append("attrs") or pd.DataFrame({"polsbyPopper": 1.0}, index=_fp()["id"].rename("id")),
     )
     gdf = ed.build(footprints=_fp(), out=tmp_path / "e.gpkg")
     assert calls == ["height", "year", "roof", "attrs"]
-    assert {"height", "n_floors", "year", "roof_material", "polsby_popper"} <= set(gdf.columns)
+    assert {"height", "nFloors", "year", "rs_roof", "polsbyPopper"} <= set(gdf.columns)
     assert len(gpd.read_file(tmp_path / "e.gpkg")) == 4
 
 
@@ -72,9 +72,9 @@ def test_build_failed_module_warns_and_continues(tmp_path, monkeypatch):
     monkeypatch.setattr(modules, "run_height", boom)
     with pytest.warns(UserWarning, match="height"):
         gdf = ed.build(
-            footprints=_fp(), out=tmp_path / "e.gpkg", roof=False, year=False, attributes=["polsby_popper"]
+            footprints=_fp(), out=tmp_path / "e.gpkg", roof=False, year=False, attributes=["polsbyPopper"]
         )
-    assert len(gdf) == 4 and gdf["id"].is_unique and "polsby_popper" in gdf
+    assert len(gdf) == 4 and gdf["id"].is_unique and "polsbyPopper" in gdf
     assert len(gpd.read_file(tmp_path / "e.gpkg")) == 4
 
 
@@ -119,12 +119,12 @@ def test_build_passes_the_priority_lists_to_the_height_step(monkeypatch, tmp_pat
 
     def height(fp, work, floor_height, sources, height_priority=None, n_floors_priority=None):
         seen.update(h=height_priority, n=n_floors_priority)
-        return fp.assign(height=5.0, n_floors=2)
+        return fp.assign(height=5.0, nFloors=2)
 
     monkeypatch.setattr(modules, "run_height", height)
     ed.build(footprints=_fp(), out=tmp_path / "e.gpkg", year=False, roof=False, attributes=False,
-             height_priority=["mine_height", "mine_floors"], n_floors_priority=["mine_floors"])
-    assert seen == {"h": ["mine_height", "mine_floors"], "n": ["mine_floors"]}
+             height_priority=["mine_height", "mine_nFloors"], n_floors_priority=["mine_nFloors"])
+    assert seen == {"h": ["mine_height", "mine_nFloors"], "n": ["mine_nFloors"]}
 
 
 def test_build_passes_source_names_and_names_the_user_source(monkeypatch, tmp_path):
@@ -134,13 +134,13 @@ def test_build_passes_source_names_and_names_the_user_source(monkeypatch, tmp_pa
 
     def height(fp, work, floor_height, sources, source_names=None):
         seen["names"] = source_names
-        return fp.assign(height=5.0, n_floors=2)
+        return fp.assign(height=5.0, nFloors=2)
 
     monkeypatch.setattr(modules, "run_height", height)
     out = ed.build(footprints=_fp(), out=None, year=False, roof=False, attributes=False,
                    source_names={"lidar": "vantor"}, user_source="my_survey")
     assert seen["names"] == {"lidar": "vantor"}
-    assert set(out["geometry_source"]) == {"my_survey"} and "source" not in out
+    assert set(out["geometrySource"]) == {"my_survey"} and "source" not in out
 
 
 def test_run_height_gives_source_names_and_columns():
@@ -148,6 +148,52 @@ def test_run_height_gives_source_names_and_columns():
 
     fp = _fp().assign(lidar_height=[12.0] * len(_fp()))
     out = run_height(fp, Path("."), sources=(), height_priority=["lidar_height"], source_names={"lidar": "vantor"})
-    assert set(out["height_source"]) == {"vantor"} and set(out["height_column"]) == {"lidar_height"}
+    assert set(out["heightSource"]) == {"vantor"} and set(out["heightColumn"]) == {"lidar_height"}
     out = run_height(fp, Path("."), sources=(), height_priority=["lidar_height"])
-    assert set(out["height_source"]) == {"user_survey"}
+    assert set(out["heightSource"]) == {"user_survey"}
+
+
+def test_roof_finish_keeps_only_meaningful_columns(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    n = len(_fp())
+    res = gpd.GeoDataFrame(
+        {"id": list(range(1, n + 1)), "building_id": list(range(1, n + 1)),
+         "rs_roof": ["asphalt"] * (n - 1) + [None], "rs_roofShare": [0.9] * n, "rs_clayRatio": [1.2] * n, "rs_swirAlbedo": [0.2] * n,
+         "rs_ndbi": [0.1] * n, "rs_roofMajorityCluster": [1] * n, "rs_roofClusterDistanceMargin": [0.3] * n,
+         "rs_roofValidPixelCount": [50] * n, "rs_roofClassificationStatus": ["classified"] * n},
+        geometry=_fp().geometry.to_numpy(), crs=4326)
+    fake = SimpleNamespace(assign_clusters=lambda *a, **k: None, finish=lambda cfg: res)
+    monkeypatch.setitem(sys.modules, "roof_material", fake)
+    fp = _fp()
+    out = modules.roof_finish(object(), fp, {0: "dark_shadow", 1: "metalic", 2: "light_concrete", 3: "asphalt"})
+    assert set(out.columns) == {"rs_roof", "rs_roofShare", "rs_clayRatio"}
+    assert out["rs_roofShare"].isna().sum() == 1  # no label -> no share
+    kept = modules.roof_finish(object(), fp, {0: "a", 1: "b", 2: "c", 3: "d"}, keep_internal=True)
+    assert {"rs_roofMajorityCluster", "rs_roofClassificationStatus"} <= set(kept.columns)
+
+
+def test_get_footprints_asks_the_downloader_for_source_attributes(monkeypatch):
+    import footprint_downloaders
+
+    seen = {}
+
+    def fake(aoi, sources=None, **kw):
+        seen.update(kw)
+        return _fp()
+
+    monkeypatch.setattr(footprint_downloaders, "download_footprints", fake)
+    ed.get_footprints(None, (-79.5, 9.0, -79.49, 9.01))
+    assert seen["attributes"] is True  # <source>_height / _nFloors reach building_height
+
+
+def test_run_attributes_adds_height_slenderness_and_sizes():
+    from shapely.geometry import box
+
+    g = gpd.GeoDataFrame({"id": ["a", "b"], "height": [9.0, 20.0]},
+                         geometry=[box(0, 0, 10, 8), box(10.5, 0, 30, 8)], crs=32617).to_crs(4326)
+    df = modules.run_attributes(g, height_column="height")
+    assert {"NTC23_heightSlenderness", "compliance_NTC23_heightSlenderness", "sizeL1", "contactResultant"} <= set(df.columns)
+    assert df.loc["a", "NTC23_heightSlenderness"] == pytest.approx(9 / 8, abs=0.05)  # H / short side
+    assert df.loc["b", "compliance_NTC23_heightSlenderness"] == 0                  # 20 / 8 = 2.5 + : slender

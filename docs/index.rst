@@ -19,16 +19,16 @@ footprint attributes, saved as a single GeoPackage.**
      - Columns
    * - footprints
      - `footprint_downloaders <https://github.com/GeomaticsCaminosUPM/footprint_downloaders>`_
-     - ``id``, ``geometry_source`` and the per-source ``<source>_height`` / ``<source>_n_floors`` (see :doc:`naming`)
+     - ``id``, ``geometrySource`` and the per-source ``<source>_height`` / ``<source>_nFloors`` (see :doc:`naming`)
    * - height
      - `building_height <https://github.com/GeomaticsCaminosUPM/building_height>`_
-     - ``height``, ``height_source``, ``height_column``, ``n_floors``, ``n_floors_source``, ``n_floors_column``
+     - ``height``, ``heightSource``, ``heightColumn``, ``nFloors``, ``nFloorsSource``, ``nFloorsColumn``
    * - roof
      - `roof_material <https://github.com/GeomaticsCaminosUPM/roof_material>`_
-     - ``roof_*`` (``roof_material``: dark_shadow, metalic, light_concrete, asphalt)
+     - ``rs_roof`` (dark_shadow, metalic, light_concrete, asphalt), ``rs_roofShare``, ``rs_clayRatio``
    * - year
      - `building_year <https://github.com/GeomaticsCaminosUPM/building_year>`_
-     - ``first_construction_year``, ``last_modification_year``, ``year``, ``year_source``
+     - ``year``, ``yearSource``, ``rs_firstConstructionYear``, ``rs_lastModificationYear``
    * - attributes
      - `footprint_attributes <https://github.com/GeomaticsCaminosUPM/footprint_attributes>`_
      - EC8, GNDTII, position, bearing, shape indices

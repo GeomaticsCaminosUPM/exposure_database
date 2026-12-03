@@ -6,19 +6,90 @@ import geopandas as gpd
 
 #: Columns shown by default (keeps the embedded HTML light); others are dropped.
 MAP_COLUMNS = [
-    "id", "geometry_source", "height", "height_source", "height_column", "n_floors", "n_floors_source", "year", "year_source",
-    "first_construction_year", "last_modification_year", "roof_material", "blockPosition",
+    "id", "geometrySource", "height", "heightSource", "heightColumn", "nFloors", "nFloorsSource", "year", "yearSource",
+    "rs_firstConstructionYear", "rs_lastModificationYear", "rs_roof", "blockPosition",
     "bearing", "EC8_eccentricityRatio", "EC8_radiusRatio", "EC8_compactness", "GNDTII_beta1_mainShapeSlenderness",
-    "GNDTII_beta2_setbackRatio", "GNDTII_beta4_eccentricityRatio", "polsby_popper", "convex_hull_irregularity",
+    "GNDTII_beta2_setbackRatio", "GNDTII_beta4_eccentricityRatio", "NTC23_heightSlenderness", "polsbyPopper",
+    "convexHullIrregularity",
 ]  # fmt: skip
 
 
 #: ``color_by`` shorthands -> first existing column.
 ALIASES = {
-    "year": ["year", "first_construction_year"],
-    "roof": ["roof_material"],
+    "year": ["year", "rs_firstConstructionYear"],
+    "roof": ["rs_roof"],
     "position": ["blockPosition"],
 }
+
+
+#: Colours of the compliance grades (score 100 = the norm is met, 0 = worst, in between = intermediate grade).
+GRADE_COLORS = {"good": "#1a9641", "mid": "#fdb515", "bad": "#d7191c"}
+
+
+def norm_limits(column: str):
+    """Compliance table (``[{"max", "label", "score"}, ...]``) of a footprint_attributes column, or None.
+
+    Read from the package's own parameter registry (the same tables that write the ``compliance_*``
+    columns), so the plots can never disagree with the data. ``compliance_<column>`` resolves to the
+    table of ``<column>``.
+
+    Args:
+        column: Column name, e.g. ``EC8_radiusRatio`` or ``slendernessBbox``.
+
+    Returns:
+        The table, or None for columns without a norm limit.
+    """
+    try:
+        from footprint_attributes.runner import _NORMS_BY_NAME
+        from footprint_attributes.shape import slenderness
+    except Exception:  # footprint_attributes not installed: plain plots
+        return None
+    column = column[len("compliance_"):] if column.startswith("compliance_") else column
+    for norm in _NORMS_BY_NAME.values():
+        for param in norm.parameters.values():
+            if param.column_name == column and param.limits is not None:
+                return param.limits
+    for m in slenderness._methods.values():
+        if m.column_name == column and m._compliance_limits is not None:
+            return m._compliance_limits
+    return None
+
+
+def grade_color(score) -> str:
+    """Green for a fully compliant score (100), red for 0, yellow for the grades in between."""
+    return GRADE_COLORS["good"] if score >= 100 else GRADE_COLORS["bad"] if score <= 0 else GRADE_COLORS["mid"]
+
+
+def _value_color(x: float, limits) -> str:
+    """Colour of the compliance grade a value falls in."""
+    from footprint_attributes.config import compliance_score
+
+    return grade_color(compliance_score(float(x), limits)[0])
+
+
+def _bars(ax, values, bins, limits, color):
+    """Histogram bars, each coloured by the compliance grade of its centre when ``limits`` is given."""
+    import numpy as np
+
+    counts, edges = np.histogram(values, bins=bins)
+    centres = (edges[:-1] + edges[1:]) / 2
+    colors = [_value_color(c, limits) for c in centres] if limits else color
+    ax.bar(edges[:-1], counts, width=np.diff(edges), align="edge", color=colors, alpha=0.9, linewidth=0)
+    return counts
+
+
+def _limit_lines(ax, limits):
+    """Dashed black vertical line at every finite grade boundary of the norm, widening the axis to show them."""
+    import math
+
+    lo, hi = ax.get_xlim()
+    pad = 0.04 * (hi - lo)
+    for lim in [t["max"] for t in limits if math.isfinite(t["max"])]:
+        ax.axvline(lim, color="black", lw=1.8, ls=(0, (4, 2)), zorder=5)
+        lo, hi = min(lo, lim - pad), max(hi, lim + pad)
+        ax.text(lim, 1.0, f" {lim:g}", transform=ax.get_xaxis_transform(), ha="left", va="top", fontsize=7,
+                fontweight="bold", zorder=6)
+    ax.set_xlim(lo, hi)
 
 
 def _tail_limit(x, ratio: float = 1.5):
@@ -56,7 +127,11 @@ def plot_summary(gdf, columns, title: str | None = None, ncols: int = 3, colors:
     """Compact distribution figure instead of a table of statistics.
 
     Text/categorical columns (and integer columns with at most 12 values) become count bars,
-    numeric columns become histograms with the median marked. When one value holds at least 10% of
+    numeric columns become histograms with the median marked. Columns with a norm limit in
+    footprint_attributes (EC8, GNDT-II, ASCE 7, NTC 23, CSCR 2010, slenderness) draw every bar in
+    the colour of its compliance grade (green = meets the norm, yellow = intermediate grade,
+    red = fails) and a dashed black line at each limit; ``compliance_*`` count bars use the same
+    colours. When one value holds at least 10% of
     a numeric column (0 for setback indices, 1 for EC8 compactness of square buildings) it gets its
     own cropped bar at the low or high end (with count and share) and the histogram shows only the
     other values, so the spike does not squash the rest. Missing values are counted and
@@ -83,7 +158,9 @@ def plot_summary(gdf, columns, title: str | None = None, ncols: int = 3, colors:
     nrows = -(-n // ncols)
     fig, axes = plt.subplots(nrows, min(n, ncols), figsize=(4.2 * min(n, ncols), 2.7 * nrows), squeeze=False)
     blue, grey = "#0072B2", "#9aa7b3"
+    median_color = "#1b1b1b"
     for ax, col in zip(axes.ravel(), cols):
+        limits = norm_limits(col) if not col.startswith("compliance_") else None
         s = gdf[col]
         missing = int(s.isna().sum())
         s = s.dropna()
@@ -109,20 +186,21 @@ def plot_summary(gdf, columns, title: str | None = None, ncols: int = 3, colors:
                 bins = np.linspace(shown.min(), hi, 25)
                 bw = bins[1] - bins[0]
                 heights, _ = np.histogram(rest, bins=bins)
-                ax.hist(shown, bins=bins, color=blue, alpha=0.85)
+                _bars(ax, shown, bins, limits, blue)
                 cap = max(heights.max(), 1) * 1.25
                 left = center <= (float(shown.min()) + hi) / 2
                 x0 = shown.min() - 1.5 * bw if left else hi + 1.5 * bw
                 if n_cut:
                     ax.text(0.99, 0.62, f"{n_cut:,} above {hi:.3g}\nnot shown", transform=ax.transAxes, ha="right",
                             fontsize=7, color="#555")
-                ax.bar(x0, cap, width=0.9 * bw, color="#E69F00", edgecolor="#8a5a00")
+                ax.bar(x0, cap, width=0.9 * bw, color=_value_color(center, limits) if limits else "#E69F00",
+                       edgecolor="#8a5a00")
                 for dy in (0.80, 0.86):  # break marks: the bar is taller than shown
                     ax.plot([x0 - 0.55 * bw, x0 + 0.55 * bw], [cap * (dy - 0.03), cap * (dy + 0.03)], color="white", lw=3)
                 ax.text(x0, cap * 1.03, f"{n0:,}\n{100 * n0 / len(x):.0f}%", ha="center", va="bottom", fontsize=8,
                         fontweight="bold")
                 ax.set_ylim(0, cap * 1.32)
-                ax.axvline(float(rest.median()), color="#D55E00", lw=1.6)
+                ax.axvline(float(rest.median()), color=median_color, lw=1.2)
                 ticks = [t for t in ax.get_xticks() if shown.min() <= t <= hi]
                 ax.set_xticks([x0, *ticks] if left else [*ticks, x0])
                 lab = "≈0" if abs(center) <= tol else f"{center:.3g}"
@@ -130,18 +208,23 @@ def plot_summary(gdf, columns, title: str | None = None, ncols: int = 3, colors:
                 extra = f"  · median of the rest {rest.median():.3g}"
             else:
                 hi, n_cut = _tail_limit(x)
-                ax.hist(x[x <= hi], bins=24, color=blue, alpha=0.85)
-                ax.axvline(float(x.median()), color="#D55E00", lw=1.6)
+                _bars(ax, x[x <= hi], np.linspace(x.min(), hi, 25) if hi > x.min() else 24, limits, blue)
+                ax.axvline(float(x.median()), color=median_color, lw=1.2)
                 if n_cut:
                     ax.text(0.99, 0.62, f"{n_cut:,} above {hi:.3g}\nnot shown", transform=ax.transAxes, ha="right",
                             fontsize=7, color="#555")
                 extra = f"  · median {x.median():.3g}"
         else:
             counts = s.astype(str).value_counts().sort_values()
-            cc = [(colors or {}).get(k, blue) for k in counts.index]
+            if col.startswith("compliance_"):  # scores 0 / 33 / 50 / 66 / 100: red, yellow, green
+                cc = [grade_color(float(k)) if k.replace(".", "", 1).isdigit() else blue for k in counts.index]
+            else:
+                cc = [(colors or {}).get(k, blue) for k in counts.index]
             ax.barh(counts.index, counts.values, color=cc)
             for y, v in enumerate(counts.values):
                 ax.text(v, y, f" {v}", va="center", fontsize=8)
+        if limits and numeric and not is_year:
+            _limit_lines(ax, limits)
         sub = extra.replace("  · ", "") + (f"  ({missing} missing)" if missing else "")
         ax.set_title(col.replace("_", " ") + (f"\n{sub}" if sub else ""), fontsize=9, linespacing=1.3)
         ax.tick_params(labelsize=8)
@@ -156,7 +239,7 @@ def plot_summary(gdf, columns, title: str | None = None, ncols: int = 3, colors:
     return fig
 
 
-def _max_pixels(path, min_pixel_m: float, cap: int = 600_000) -> int:
+def _max_pixels(path, min_pixel_m: float, cap: int = 250_000) -> int:
     """Pixel budget so the displayed resolution is never finer than ``min_pixel_m``."""
     import math
 
@@ -186,11 +269,11 @@ def _dtm(bounds, work):
     return None, None
 
 
-def map_rasters(work, gdf=None, min_pixel_m: float = 0.5):
+def map_rasters(work, gdf=None, min_pixel_m: float = 0.5, aoi=None):
     """Thematic low-resolution rasters (see :func:`exposure_database.thematic.thematic_rasters`)."""
     from .thematic import thematic_rasters
 
-    return thematic_rasters(work, gdf, min_pixel_m)
+    return thematic_rasters(work, gdf, min_pixel_m, aoi=aoi)
 
 
 def default_topics(gdf, rasters=None):
@@ -201,7 +284,7 @@ def default_topics(gdf, rasters=None):
 
 
 def map(gdf: gpd.GeoDataFrame | str, color_by: str | None = None, columns=None, rasters=None,
-        work=None, topics="auto", **kw):
+        work=None, topics="auto", aoi=None, **kw):
     """Interactive 3D map with a colour-by dropdown over the exposure attributes.
 
     Args:
@@ -214,6 +297,7 @@ def map(gdf: gpd.GeoDataFrame | str, color_by: str | None = None, columns=None, 
             (orthophoto, settlement year, height) are added via :func:`map_rasters`.
         topics: ``"auto"`` builds a Topic dropdown from the columns (:func:`default_topics`); pass a
             list of ``fancymaps.Topic`` or ``None`` to disable.
+        aoi: AOI the rasters should cover (the DTM is fetched for it); default the footprint extent.
         **kw: Passed to ``fancymaps.map_buildings``.
     """
     import fancymaps as fm
@@ -221,11 +305,11 @@ def map(gdf: gpd.GeoDataFrame | str, color_by: str | None = None, columns=None, 
     if isinstance(gdf, str):
         gdf = gpd.read_file(gdf)
     if rasters is None and work is not None:
-        rasters = map_rasters(work, gdf)
+        rasters = map_rasters(work, gdf, aoi=aoi)
     from .thematic import arrow_columns, derive_columns
 
     gdf = derive_columns(gdf)
-    if topics == "auto" and "size_L1" in gdf.columns and not any(c.startswith("_arr_") for c in gdf.columns):
+    if topics == "auto" and "sizeL1" in gdf.columns and not any(c.startswith("_arr_") for c in gdf.columns):
         try:  # arrow geometry (sizes, contact forces) is drawn from the footprints; it is not saved in the gpkg
             arrows = arrow_columns(gdf)
             force_scale = arrows.attrs.get("force_scale", 0.0)

@@ -10,27 +10,47 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 
-#: Height sources, best first (``<name>_height`` columns); ``drone`` is the legacy name of ``photo``.
-HEIGHT_SOURCES = ["photo", "drone", "cadaster", "vantor", "survey", "overture", "osm", "gba", "microsoft"]
+#: Height sources, best first (``<name>_height`` columns).
+HEIGHT_SOURCES = ["photo", "cadaster", "vantor", "survey", "overture", "osm", "gba", "microsoft"]
 #: Per-source year columns, best first: ``{short name: column}``.
 YEAR_SOURCES = {
     "cadaster": "cadaster_year", "survey": "survey_year",
-    "wsf": "first_construction_wsf", "ghsl": "first_construction_ghsl",
+    "wsf": "wsf_firstConstructionYear", "ghsl": "ghsl_firstConstructionYear",
 }
+#: Light gray of the buildings in topics that do not colour them (Building sizes).
+NEUTRAL_GRAY = "#d9d9d9"
 #: Roof class raster codes written by roof_material (index in ``ROOF_LABELS``) and their colours.
 ROOF_COLORS = {0: "#8744ad", 1: "#4299e1", 2: "#f2e3b3", 3: "#6b7280"}
-#: Colours of the building-size arrows (Okabe-Ito, colourblind safe).
-SIZE_COLORS = {"L1": "#D55E00", "L2": "#0072B2", "a": "#009E73", "b": "#CC79A7", "c": "#E69F00"}
 
 
 # -- derived columns --------------------------------------------------------------------------
+def _camel(column: str) -> str:
+    """``overture_height`` -> ``overtureHeight`` (the prefix underscore folds into camelCase inside ``diff_`` names)."""
+    head, *rest = column.split("_")
+    return head + "".join(w[:1].upper() + w[1:] for w in rest)
+
+
+def _cap(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _first_available(df: pd.DataFrame, columns: list[str]) -> pd.Series:
+    """Per row the value of the first column (in order) that is not missing."""
+    out = pd.Series(np.nan, index=df.index, dtype=float)
+    for c in columns:
+        if c in df.columns:
+            out = out.fillna(pd.to_numeric(df[c], errors="coerce"))
+    return out
+
+
 def derive_columns(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     """Add cheap derived columns: height/year differences between sources and the year span.
 
-    Adds ``diff_<a>_height_minus_<b>`` for every pair of available ``<source>_height`` columns
-    (better source first), ``height_source_range`` (max - min over sources), per-source year
-    differences ``diff_year_<a>_minus_<b>`` and ``modification_span_years``. Existing columns
-    are kept.
+    Adds ``diff_<a>Minus<B>`` for every pair of available ``<source>_height`` columns (better source
+    first, e.g. ``diff_overtureHeightMinusGbaHeight``), ``heightSourceRange`` (max - min over sources),
+    per-source year differences (``diff_yearCadasterMinusWsf``) and ``modificationSpanYears`` (last
+    modification minus first construction, each taken from the best source that has it: cadaster, survey,
+    then remote sensing). Existing columns are kept.
 
     Args:
         gdf: Exposure GeoDataFrame.
@@ -42,21 +62,24 @@ def derive_columns(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     hcols = [f"{s}_height" for s in HEIGHT_SOURCES if f"{s}_height" in out.columns]
     num = {c: pd.to_numeric(out[c], errors="coerce") for c in hcols}
     for a, b in itertools.combinations(hcols, 2):
-        name = f"diff_{a}_minus_{b}"
+        name = f"diff_{_camel(a)}Minus{_cap(_camel(b))}"
         if name not in out:
             out[name] = (num[a] - num[b]).round(2)
-    if len(hcols) > 1 and "height_source_range" not in out:
+    if len(hcols) > 1 and "heightSourceRange" not in out:
         both = pd.concat([num[c] for c in hcols], axis=1)
-        out["height_source_range"] = (both.max(axis=1) - both.min(axis=1)).where(both.notna().sum(axis=1) > 1).round(2)
+        out["heightSourceRange"] = (both.max(axis=1) - both.min(axis=1)).where(both.notna().sum(axis=1) > 1).round(2)
     ycols = {k: c for k, c in YEAR_SOURCES.items() if c in out.columns}
     for (ka, ca), (kb, cb) in itertools.combinations(ycols.items(), 2):
-        name = f"diff_year_{ka}_minus_{kb}"
+        name = f"diff_year{_cap(ka)}Minus{_cap(kb)}"
         if name not in out:
             out[name] = pd.to_numeric(out[ca], errors="coerce") - pd.to_numeric(out[cb], errors="coerce")
-    if {"first_construction_year", "last_modification_year"} <= set(out.columns) and "modification_span_years" not in out:
-        out["modification_span_years"] = (
-            pd.to_numeric(out["last_modification_year"], errors="coerce")
-            - pd.to_numeric(out["first_construction_year"], errors="coerce"))
+    if "modificationSpanYears" not in out:
+        first = _first_available(out, ["cadaster_firstConstructionYear", "cadaster_year", "survey_firstConstructionYear",
+                                       "survey_year", "rs_firstConstructionYear"])
+        last = _first_available(out, ["cadaster_lastModificationYear", "survey_lastModificationYear",
+                                      "rs_lastModificationYear"])
+        if last.notna().any() and first.notna().any():
+            out["modificationSpanYears"] = last - first
     return out
 
 
@@ -80,10 +103,10 @@ def _clean_utm(fp: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
 def size_attributes(fp: gpd.GeoDataFrame) -> pd.DataFrame:
     """Plan dimensions of each building with footprint_attributes (minimum bounding box axes).
 
-    Columns (metres / degrees clockwise from north): ``size_L1`` (long side), ``size_L2``,
-    ``size_a1``/``size_a2`` (main rectangle along the two axes), ``size_b``/``size_c`` (dominant
-    setback along/across its axis), ``size_setback_ratio`` (b / its side), ``size_dir1``,
-    ``size_dir2``, ``size_b_dir``, ``size_c_dir``.
+    Columns (metres / degrees clockwise from north): ``sizeL1`` (long side), ``sizeL2``,
+    ``sizeA1``/``sizeA2`` (main rectangle along the two axes), ``sizeB``/``sizeC`` (dominant
+    setback along/across its axis), ``sizeSetbackRatio`` (b / its side), ``sizeDir1``,
+    ``sizeDir2``, ``sizeBDir``, ``sizeCDir``.
 
     Args:
         fp: Footprints (any CRS).
@@ -103,12 +126,12 @@ def size_attributes(fp: gpd.GeoDataFrame) -> pd.DataFrame:
     b_dir = np.asarray(ax["b_dir"], float)
     side = np.where(np.abs((b_dir * d1).sum(axis=1)) > 0.5, L1, L2)  # side of the box b is measured along
     out = pd.DataFrame({
-        "size_L1": L1, "size_L2": L2, "size_a1": np.asarray(ax["a1"], float),
-        "size_a2": np.asarray(ax["a2"], float), "size_b": b, "size_c": np.asarray(ax["c"], float),
-        "size_setback_ratio": b / np.maximum(side, 1e-9),
-        "size_dir1": _bearing(d1), "size_dir2": _bearing(d2),
-        "size_b_dir": _bearing(b_dir),
-        "size_c_dir": _bearing(np.asarray(ax["c_dir"], float)),
+        "sizeL1": L1, "sizeL2": L2, "sizeA1": np.asarray(ax["a1"], float),
+        "sizeA2": np.asarray(ax["a2"], float), "sizeB": b, "sizeC": np.asarray(ax["c"], float),
+        "sizeSetbackRatio": b / np.maximum(side, 1e-9),
+        "sizeDir1": _bearing(d1), "sizeDir2": _bearing(d2),
+        "sizeBDir": _bearing(b_dir),
+        "sizeCDir": _bearing(np.asarray(ax["c_dir"], float)),
     }, index=fp.index)
     return out.round(3)
 
@@ -218,9 +241,9 @@ def arrow_columns(fp: gpd.GeoDataFrame, height_column: str = "height", max_conta
 def force_attributes(fp: gpd.GeoDataFrame, height_column: str = "height") -> pd.DataFrame:
     """Direction and size of the net contact force of every building that touches another.
 
-    ``contact_resultant_dir`` is the bearing (degrees clockwise from north) of the resultant
+    ``contactResultantDir`` is the bearing (degrees clockwise from north) of the resultant
     wall-contact force, pointing towards the side where the neighbours touch the building (it is
-    equal and opposite to the force they exert on it). ``contact_resultant`` is its magnitude.
+    equal and opposite to the force they exert on it). ``contactResultant`` is its magnitude.
     Buildings without contacts get NaN.
 
     Args:
@@ -228,7 +251,7 @@ def force_attributes(fp: gpd.GeoDataFrame, height_column: str = "height") -> pd.
         height_column: Column with heights in metres.
 
     Returns:
-        DataFrame with ``contact_resultant`` and ``contact_resultant_dir``, indexed like ``fp``.
+        DataFrame with ``contactResultant`` and ``contactResultantDir``, indexed like ``fp``.
     """
     from footprint_attributes.position import contact_force_vectors
 
@@ -237,12 +260,12 @@ def force_attributes(fp: gpd.GeoDataFrame, height_column: str = "height") -> pd.
     g[height_column] = h.fillna(h.median() if h.notna().any() else 3.0).to_numpy()
     g = g.reset_index(drop=True)
     _, res = contact_force_vectors(g, height_column=height_column)
-    out = pd.DataFrame(index=range(len(g)), columns=["contact_resultant", "contact_resultant_dir"], dtype=float)
+    out = pd.DataFrame(index=range(len(g)), columns=["contactResultant", "contactResultantDir"], dtype=float)
     if len(res):
         vec = np.vstack(res["vector"].to_numpy()).astype(float)
         ids = res["geom_id"].to_numpy()
-        out.loc[ids, "contact_resultant"] = np.hypot(vec[:, 0], vec[:, 1])
-        out.loc[ids, "contact_resultant_dir"] = _bearing(vec)
+        out.loc[ids, "contactResultant"] = np.hypot(vec[:, 0], vec[:, 1])
+        out.loc[ids, "contactResultantDir"] = _bearing(vec)
     out.index = fp.index
     return out.round(3)
 
@@ -280,19 +303,51 @@ def _rasterize(gdf: gpd.GeoDataFrame, col: str, path: Path, res_m: float = 3.0, 
     return path
 
 
-def thematic_rasters(work, gdf: gpd.GeoDataFrame | None = None, min_pixel_m: float = 0.5, res_m: float = 3.0):
+def _union_bounds(*bounds):
+    """Union of ``(minx, miny, maxx, maxy)`` tuples (None entries are skipped)."""
+    b = [x for x in bounds if x is not None]
+    return (min(x[0] for x in b), min(x[1] for x in b), max(x[2] for x in b), max(x[3] for x in b))
+
+
+def aoi_bounds(aoi):
+    """``(minx, miny, maxx, maxy)`` in EPSG:4326 of an AOI (bbox, shapely geometry, GeoDataFrame, selector) or None."""
+    if aoi is None:
+        return None
+    if hasattr(aoi, "aoi") and not isinstance(aoi, gpd.GeoDataFrame):
+        aoi = aoi.aoi
+        if aoi is None:
+            return None
+    if isinstance(aoi, gpd.GeoDataFrame):
+        return tuple(float(v) for v in aoi.to_crs(4326).total_bounds)
+    if hasattr(aoi, "bounds"):
+        return tuple(float(v) for v in aoi.bounds)
+    return tuple(float(v) for v in aoi)
+
+
+def thematic_rasters(work, gdf: gpd.GeoDataFrame | None = None, min_pixel_m: float = 0.5, res_m: float = 3.0,
+                     aoi=None):
     """Low-resolution rasters of the thematic map, all hidden until a topic switches them on.
 
-    Layers (when the data exist): DTM elevation and hillshade (FABDEM, else Copernicus GLO-30;
-    cached under ``work/height``), GBA and consolidated building height, the roof class raster,
-    first-construction and last-modification year, and the WSF settlement year. Aerial imagery is
-    left to the basemaps. Nothing is shown finer than ``min_pixel_m`` metres per pixel.
+    Layers (when the data exist), whole-AOI ones first:
+
+    - DTM elevation and hillshade (FABDEM, else Copernicus GLO-30; cached under ``work/height``) over the
+      AOI (or the footprint extent plus a margin when no ``aoi`` is given);
+    - roof class raster (``roof_material_classes_full_extent.tif``, the whole imagery extent; else the
+      building-only class raster, else buildings rasterised from ``rs_roof``) and the ``rs_clayRatio``
+      raster of roof_material;
+    - year raster: the latest of first construction and last modification year per 30 m pixel over the whole
+      area (``building_year.year_raster``); only when it cannot be built, first-construction and
+      last-modification year rasterised from the buildings;
+    - the WSF settlement year, and GBA / consolidated height rasterised from the buildings (3 m).
+
+    Aerial imagery is left to the basemaps. Nothing is shown finer than ``min_pixel_m`` metres per pixel.
 
     Args:
         work: Work directory of the pipeline steps.
         gdf: Exposure GeoDataFrame (rasterised per building; the DTM covers its extent).
         min_pixel_m: Finest displayed pixel size in metres (0.5 or coarser).
         res_m: Pixel size in metres of the rasterised building columns.
+        aoi: AOI (bbox, geometry, GeoDataFrame or selector) the DTM should cover; default the footprints.
 
     Returns:
         List of ``fancymaps.RasterLayer``.
@@ -311,35 +366,56 @@ def thematic_rasters(work, gdf: gpd.GeoDataFrame | None = None, min_pixel_m: flo
                                          visible=False, **kw))
 
     hdir = work / "height"
-    if gdf is not None:
-        dtm, src = _dtm(tuple(gdf.to_crs(4326).total_bounds), work)
+    fp_bounds = tuple(float(v) for v in gdf.to_crs(4326).total_bounds) if gdf is not None else None
+    if fp_bounds is not None or aoi is not None:
+        dtm, src = _dtm(_union_bounds(fp_bounds, aoi_bounds(aoi)), work)
         if dtm is not None:
             label = {"fabdem": "FABDEM", "copernicus": "Copernicus GLO-30"}[src]
             add(dtm, f"DTM hillshade ({label}, 30 m)", hillshade=True, cmap="gray", opacity=0.6)
             add(dtm, f"DTM elevation ({label}, 30 m)", cmap="terrain", opacity=0.7, unit="m")
+    if gdf is not None:
         add(_rasterize(gdf, "gba_height", hdir / "gba_height.tif", res_m), f"GBA building height ({res_m:g} m)",
             cmap="magma", opacity=0.75, unit="m", vmin=0)
         add(_rasterize(gdf, "height", hdir / "height.tif", res_m), f"Consolidated height ({res_m:g} m)",
             cmap="magma", opacity=0.75, unit="m", vmin=0)
-    roof_tif = work / "roof" / "roof_material_classes.tif"
+
+    # roof: class raster over the whole imagery extent, then the remote-sensing index rasters
+    rdir = work / "roof"
     labels = {i: lab.replace('_', ' ') for i, lab in enumerate(ROOF_LABELS)}
-    if roof_tif.exists():  # codes are the index in ROOF_LABELS (checked against the cluster mapping)
-        layers.append(fm.RasterLayer(str(roof_tif), "Roof class raster (4 m)", opacity=0.8, visible=False,
-                                     classes=ROOF_COLORS, class_labels=labels, nodata=-1,
-                                     max_pixels=_max_pixels(roof_tif, min_pixel_m)))
-    elif gdf is not None and "roof_material" in gdf:
-        cls = {lab: i for i, lab in enumerate(ROOF_LABELS)}
-        cls["metallic"] = cls["metalic"]
-        p = _rasterize(gdf, "roof_material", hdir.parent / "roof" / "roof_material_rasterized.tif", res_m, cls)
-        if p:
-            layers.append(fm.RasterLayer(str(p), "Roof class raster (rasterised)", opacity=0.8, visible=False,
-                                         classes={i + 1: c for i, c in ROOF_COLORS.items()},
-                                         class_labels={i + 1: v for i, v in labels.items()}))
+    full, bld = rdir / "roof_material_classes_full_extent.tif", rdir / "roof_material_classes.tif"
+    for tif, name in ((full, "Roof class raster (4 m, whole AOI)"), (bld, "Roof class raster (4 m, buildings)")):
+        if tif.exists():  # codes are the index in ROOF_LABELS (checked against the cluster mapping)
+            layers.append(fm.RasterLayer(str(tif), name, opacity=0.6, visible=False, classes=ROOF_COLORS,
+                                         class_labels=labels, nodata=-1, max_pixels=_max_pixels(tif, min_pixel_m)))
+            break
+    else:
+        if gdf is not None and "rs_roof" in gdf:
+            cls = {lab: i for i, lab in enumerate(ROOF_LABELS)}
+            cls["metallic"] = cls["metalic"]
+            p = _rasterize(gdf, "rs_roof", rdir / "roof_class_rasterized.tif", res_m, cls)
+            if p:
+                layers.append(fm.RasterLayer(str(p), "Roof class raster (rasterised buildings)", opacity=0.6,
+                                             visible=False, classes={i + 1: c for i, c in ROOF_COLORS.items()},
+                                             class_labels={i + 1: v for i, v in labels.items()}))
+    # NaN outside the valid imagery is the files' own nodata (RasterLayer honours it, so those pixels stay transparent)
+    add(rdir / "rs_clayRatio.tif", "Clay ratio (rs_clayRatio, 20 m)", cmap="viridis", opacity=0.7)
+
+    # year: one raster for the whole area; per-building rasters only as a fallback
     ydir = work / "year"
-    if gdf is not None:
-        for col, label in (("first_construction_year", "First construction year"),
-                           ("last_modification_year", "Last modification year")):
-            add(_rasterize(gdf, col, ydir / f"{col}.tif", res_m), f"{label} ({res_m:g} m)",
+    yr = None
+    try:
+        from building_year import year_raster
+
+        yr = year_raster(ydir / "cache", ydir / "cache" / "year" / "year_raster.tif")
+    except Exception as exc:  # no WSF/GHSL cache (every building had a cadaster or survey year) or old package
+        warnings.warn(f"whole-area year raster not available ({exc}); rasterising the building years instead")
+    if yr is not None:
+        add(yr, "Year (latest of construction and modification, 30 m)", cmap="viridis", vmin=1985, vmax=2025,
+            nodata=0, opacity=0.75, unit="year")
+    elif gdf is not None:
+        for col, label in (("rs_firstConstructionYear", "First construction year"),
+                           ("rs_lastModificationYear", "Last modification year"), ("year", "Year")):
+            add(_rasterize(gdf, col, ydir / f"{col}.tif", res_m), f"{label} (buildings, {res_m:g} m)",
                 cmap="viridis", vmin=1975, vmax=2025, opacity=0.8, unit="year")
     add(ydir / "cache" / "wsf" / "wsf_evolution_aoi.tif", "Settlement year (WSF, 30 m)",
         cmap="viridis", vmin=1985, vmax=2015, nodata=0, opacity=0.7, unit="year")
@@ -351,15 +427,27 @@ def _has(cols, *names):
     return [n for n in names if n in cols]
 
 
+def _layer_names(rasters) -> list[str]:
+    return [getattr(r, "name", str(r)) for r in (rasters or [])]
+
+
+def _pick(names: list[str], *fragments: str) -> list[str]:
+    """The fragments that match at least one layer name (a topic only lists rasters that exist)."""
+    return [f for f in fragments if any(f in n for n in names)]
+
+
 def thematic_topics(gdf: gpd.GeoDataFrame, rasters=None):
     """The thematic Topic presets for the columns present in ``gdf``.
 
-    Topics: Footprints, Height (3D), Roof, Year, Building sizes (2D, arrows), Shape (3D, per norm)
+    Topics: Footprints, Height (3D), Roof, Year, Building sizes (2D, light gray, arrows), Shape (3D, per norm)
     and Block position (2D, force arrows). A topic is left out when its columns are missing.
+    Choosing a topic switches every raster off and then only the topic's default rasters on:
+    Height -> DTM elevation, Roof -> roof class, Year -> the whole-area year raster;
+    the other topics start without rasters.
 
     Args:
         gdf: Exposure GeoDataFrame (after :func:`derive_columns`).
-        rasters: Raster layers from :func:`thematic_rasters` (topics switch them on by name).
+        rasters: Raster layers from :func:`thematic_rasters` (defaults are only set for layers that exist).
 
     Returns:
         List of ``fancymaps.Topic``.
@@ -368,77 +456,85 @@ def thematic_topics(gdf: gpd.GeoDataFrame, rasters=None):
 
     cols = list(gdf.columns)
     cset = set(cols)
+    names = _layer_names(rasters)
     topics = []
 
     # 1. footprints
-    if "geometry_source" in cset:
-        counts = gdf["geometry_source"].value_counts()
+    if "geometrySource" in cset:
+        counts = gdf["geometrySource"].value_counts()
         desc = "Footprints per source: " + ", ".join(f"{k} {v}" for k, v in counts.items())
-        srcs = [c for c in cols if c.endswith("_height") or c.endswith("_n_floors")]
-        topics.append(Topic("Footprints", "geometry_source", ["geometry_source"], "3d", [], popup=["id", "geometry_source", *srcs[:6]],
-                            description=desc))
+        srcs = [c for c in cols if c.endswith("_height") or c.endswith("_nFloors")]
+        topics.append(Topic("Footprints", "geometrySource", ["geometrySource"], "3d", [],
+                            popup=["id", "geometrySource", *srcs[:6]], default_rasters=[], description=desc))
 
-    # 2. height
+    # 2. height: the DTM comes up with the topic
     hsrc = [f"{s}_height" for s in HEIGHT_SOURCES if f"{s}_height" in cset]
-    fsrc = [c for c in cols if c.endswith("_n_floors") and c not in ("n_floors",)]
-    diffs = [c for c in cols if c.startswith("diff_") and c.endswith(tuple(hsrc)) or c == "height_source_range"]
+    fsrc = [c for c in cols if c.endswith("_nFloors")]
+    diffs = [c for c in cols if c.startswith("diff_") and c.endswith(tuple(_cap(_camel(h)) for h in hsrc)) or c == "heightSourceRange"]
     if "height" in cset:
-        attrs = _has(cset, "height", "n_floors", "height_source", "height_column", "n_floors_source", "n_floors_column", *hsrc, *fsrc, *diffs)
-        topics.append(Topic("Height", "height", attrs, "3d", ["DTM hillshade", "Consolidated height"],
-                            available_rasters=["DTM", "GBA", "Consolidated height"],
+        attrs = _has(cset, "height", "nFloors", "heightSource", "heightColumn", "nFloorsSource", "nFloorsColumn",
+                     *hsrc, *fsrc, *diffs)
+        topics.append(Topic("Height", "height", attrs, "3d", [],
+                            available_rasters=_pick(names, "DTM", "GBA", "Consolidated height"),
+                            default_rasters=_pick(names, "DTM elevation"),
                             popup=attrs, description="Height per building, height rasters (GBA, consolidated), "
                             "DTM and the differences between height sources."))
 
-    # 3. roof
-    roof = [c for c in cols if c.startswith("roof_") and c not in ("roof_building_id",)]
-    if "roof_material" in cset:
-        attrs = _has(cset, "roof_material", "roof_swir_albedo", "roof_ndbi", "roof_clay_ratio",
-                     "roof_spectral_flatness", "roof_majority_fraction",)
-        topics.append(Topic("Roof", "roof_material", attrs, "3d", ["Roof class raster"],
-                            available_rasters=["Roof class"], popup=roof,
-                            basemap="satellite", description="Roof material per building and the roof class raster."))
+    # 3. roof: class raster and a remote-sensing index raster
+    roof = [c for c in cols if c.startswith("rs_roof")]
+    if "rs_roof" in cset:
+        attrs = _has(cset, "rs_roof", "rs_roofShare", "rs_clayRatio")
+        indices = [c for c in cols if c in attrs and c not in ("rs_roof", "rs_roofShare")]
+        topics.append(Topic("Roof", "rs_roof", attrs, "3d", [],
+                            available_rasters=_pick(names, "Roof class", "Clay ratio"),
+                            default_rasters=_pick(names, "Roof class"),
+                            popup=list(dict.fromkeys([*roof, *indices])),
+                            basemap="satellite", description="Roof material per building, the roof class raster "
+                            "and the clay-ratio raster (off by default)."))
 
-    # 4. year
-    ys = _has(cset, "first_construction_year", "last_modification_year", "year", "year_source",
-              "modification_span_years", *YEAR_SOURCES.values(), "first_construction_consensus",
-              "construction_date_agreement", "first_construction_difference")
-    ydiff = [c for c in cols if c.startswith("diff_year_")]
+    # 4. year: the combined whole-area raster
+    ys = _has(cset, "year", "yearSource", "rs_firstConstructionYear", "rs_lastModificationYear",
+              "modificationSpanYears", *YEAR_SOURCES.values(), "rs_firstConstructionConsensus",
+              "rs_constructionDateAgreement", "rs_firstConstructionDifference")
+    ydiff = [c for c in cols if c.startswith("diff_year")]
     if ys:
         attrs = list(dict.fromkeys(ys + ydiff))
-        topics.append(Topic("Year", attrs[0], attrs, "3d", ["First construction year", "Last modification year"],
-                            available_rasters=["year"],
-                            popup=attrs, description="First construction and last modification year per building, "
-                            "per-source years and their differences, with year rasters."))
+        year_layers = _pick(names, "Year (latest", "Year (buildings", "First construction year", "Last modification year")
+        topics.append(Topic("Year", attrs[0], attrs, "3d", [],
+                            available_rasters=year_layers + _pick(names, "Settlement year"),
+                            default_rasters=year_layers[:1],
+                            popup=attrs, description="Year per building (cadaster > survey > remote sensing), "
+                            "per-source years and their differences, with the whole-area year raster."))
 
-    # 5. building sizes: L1/L2 are arrows, a/b/c are dimension lines at the main shape and at the setback;
-    #    never coloured, told apart by pattern and thickness
-    sz = [c for c in cols if c.startswith("size_")]
-    if "size_L1" in cset and "_arr_L1" in cset:
+    # 5. building sizes: light gray buildings (no colour); L1/L2 are thick arrows, a/b/c thin dimension lines with an
+    #    end tick (no head) at the main shape (a, solid) and at the setback (b, c, dotted)
+    sz = [c for c in cols if c.startswith("size")]
+    if "sizeL1" in cset and "_arr_L1" in cset:
         arrows = [
-            Arrow(segments="_arr_L1", label="L1 (long side)", style="arrow", bidirectional=True, width=3.2),
-            Arrow(segments="_arr_L2", label="L2 (short side)", style="arrow", bidirectional=True, width=2.4, dash=(4, 3)),
-            Arrow(segments="_arr_a1", label="a1 (main shape)", style="dimension", width=2.6, dash=(0.4, 2.2), gray=0.25),
-            Arrow(segments="_arr_a2", label="a2 (main shape, other axis)", style="dimension", width=1.8, dash=(2.5, 2),
-                  gray=0.25, visible=False),
-            Arrow(segments="_arr_b", label="b (setback)", style="dimension", width=3.0, dash=(6, 2.5)),
-            Arrow(segments="_arr_c", label="c (setback depth)", style="dimension", width=1.3),
+            Arrow(segments="_arr_L1", label="L1 (long side)", style="arrow", bidirectional=True, width=3.0),
+            Arrow(segments="_arr_L2", label="L2 (short side)", style="arrow", bidirectional=True, width=3.0),
+            Arrow(segments="_arr_a1", label="a1 (main shape)", style="dimension", width=1.4),
+            Arrow(segments="_arr_a2", label="a2 (main shape, other axis)", style="dimension", width=1.4),
+            Arrow(segments="_arr_b", label="b (setback)", style="dimension", width=1.4, dash=(0.4, 2.2)),
+            Arrow(segments="_arr_c", label="c (setback depth)", style="dimension", width=1.4, dash=(0.4, 2.2)),
         ]
-        topics.append(Topic("Building sizes", "size_L1", [c for c in sz if "dir" not in c], "2d", [], arrows=arrows,
+        topics.append(Topic("Building sizes", "sizeL1", [c for c in sz if "Dir" not in c], "2d", [], arrows=arrows,
+                            fixed_color=NEUTRAL_GRAY, default_rasters=[],
                             popup=sz, description="Plan dimensions: L1, L2, a, setback b/c (at their true place and length)."))
 
     # 6. shape
     norms = [c for c in cols if c.split("_")[0] in ("EC8", "GNDTII", "ASCE7", "NTC23", "CSCR2010")
              or c.startswith("compliance_")]
-    extra = _has(cset, "polsby_popper", "convex_hull_irregularity", "inertia_circle_ratio",
-                 "slenderness_bbox", "slenderness_inertia")
+    extra = _has(cset, "polsbyPopper", "convexHullIrregularity", "inertiaCircleRatio",
+                 "slendernessBbox", "slendernessInertia")
     if norms or extra:
         attrs = [c for c in norms + extra if not c.startswith("compliance_")] + [c for c in norms if c.startswith("compliance_")]
-        topics.append(Topic("Shape", attrs[0], attrs, "3d", [], popup=attrs,
+        topics.append(Topic("Shape", attrs[0], attrs, "3d", [], popup=attrs, default_rasters=[],
                             description="Shape regularity parameters by norm (EC8, GNDT-II, ASCE 7, NTC 23, "
                             "CSCR 2010) and their compliance."))
 
     # 7. block position: black arrows; individual contact forces thin and grey, the resultant thick and black
-    pos = [c for c in cols if c == "blockPosition" or c.startswith("contact_")]
+    pos = [c for c in cols if c == "blockPosition" or c.startswith("contact")]
     if "blockPosition" in cset:
         arrows = []
         if "_arr_forces" in cset:
@@ -446,9 +542,9 @@ def thematic_topics(gdf: gpd.GeoDataFrame, rasters=None):
                 Arrow(segments="_arr_forces", label="Contact forces", style="arrow", width=1.5, gray=0.55),
                 Arrow(segments="_arr_resultant", label="Resultant force", style="arrow", width=3.4, gray=0.0),
             ]
-        topics.append(Topic("Block position", "blockPosition", _has(cset, "blockPosition", "contact_force",
-                            "contact_confinementRatio", "contact_angularAcc", "contact_angle"), "2d", [],
-                            arrows=arrows, popup=pos,
+        topics.append(Topic("Block position", "blockPosition", _has(cset, "blockPosition", "contactForce",
+                            "contactConfinementRatio", "contactAngularAcc", "contactAngle"), "2d", [],
+                            arrows=arrows, popup=pos, default_rasters=[],
                             description="Position in the block and wall-contact forces (arrow length ~ force)."))
     return topics
 

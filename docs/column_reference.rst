@@ -11,4 +11,4 @@ and which other packages generate it.
            style="width:100%;height:78vh;min-height:560px;border:1px solid var(--color-background-border);border-radius:8px"></iframe>
 
 `Open the column reference full page <_static/column_reference/index.html>`_ (deep link to one column:
-``_static/column_reference/index.html#column=height_source``).
+``_static/column_reference/index.html#column=heightSource``).

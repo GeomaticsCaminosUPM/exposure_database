@@ -48,7 +48,7 @@
    "members": []
   },
   {
-   "name": "geometry_source",
+   "name": "geometrySource",
    "pattern": null,
    "group": "Footprints",
    "dtype": "string",
@@ -82,20 +82,21 @@
     },
     {
      "value": "user_survey",
-     "meaning": "your own layer that has no source column of its own"
+     "meaning": "your own layer that has no source column of its own (`user_source=` renames it)"
     },
     {
      "value": "(your own values)",
-     "meaning": "if your layer has a `geometry_source` (or old `source`) column its values are kept, so a layer can mix several sources"
+     "meaning": "if your layer has a `geometrySource` (or old `source`) column its values are kept, so a layer can mix several sources"
     }
    ],
    "produced_by": "footprint_downloaders.download_footprints / load_user_footprints (schema.standardize)",
    "also_produced_by": [],
    "derived_from": [],
    "legacy_names": [
-    "source"
+    "source",
+    "geometry_source"
    ],
-   "notes": "Footprints are merged without overlaps in the priority order of `sources`; your own layer ranks above every download. The old column `source` held `user` for your own footprints.",
+   "notes": "Footprints are merged without overlaps in the priority order of `sources` (default cadaster, overture, osm, vantor, gba, microsoft); your own layer ranks above every download and, on its own, nothing is downloaded unless you pass `sources=[...]` (see `fill_gaps`). The old column `source` held `user` for your own footprints.",
    "example": "overture",
    "members": []
   },
@@ -125,7 +126,7 @@
    "range": "2 m or more (smaller values are invalid)",
    "description": "Height of the building given by one source. Every source keeps its own column so that sources can be compared; `height` is chosen among them.",
    "values": [],
-   "produced_by": "footprint_downloaders (value columns of the footprints: schema.standardize, load_user_footprints)",
+   "produced_by": "footprint_downloaders.download_footprints(attributes=True) (raw attribute columns of the sources; also the value columns of your own layer)",
    "also_produced_by": [
     "building_height.complete_heights (adds `gba_height` and `microsoft_height` for buildings that lack a better height)",
     "exposure_database.run_height (calls building_height)"
@@ -136,7 +137,7 @@
     "catastro_height, cadastre_height, cadastral_height -> cadaster_height",
     "field_height -> survey_height"
    ],
-   "notes": "Prefixes: `photo` (photogrammetry), `cadaster`, `vantor`, `survey` (field survey), `overture`, `osm`, `gba`, `microsoft`. A prefix of your own (`lidar_height`) works too once it is in a priority list. The bare names `height` and `num_floors` are ambiguous and are never guessed: use `column_map={'height': 'survey_height'}`. Default `height_priority`: photo_height, cadaster_height, vantor_height, cadaster_n_floors, survey_height, survey_n_floors, overture_height, overture_n_floors, osm_height, osm_n_floors, gba_height, microsoft_height.",
+   "notes": "Prefixes: `photo` (photogrammetry), `cadaster`, `vantor`, `survey` (field survey), `overture`, `osm`, `gba`, `microsoft`. A prefix of your own (`lidar_height`) is appended after the listed ones with a warning, or ranked where you list it in `height_priority`. The bare names `height` and `num_floors` are ambiguous and are never guessed: use `column_map={'height': 'survey_height'}`. Default `height_priority`: photo_height, cadaster_height, vantor_height, cadaster_nFloors, survey_height, survey_nFloors, overture_height, overture_nFloors, osm_height, osm_nFloors, gba_height, microsoft_height.",
    "example": "gba_height = 11.4",
    "members": [
     "photo_height",
@@ -151,31 +152,51 @@
   },
   {
    "name": null,
-   "pattern": "<source>_n_floors",
+   "pattern": "<source>_nFloors",
    "group": "Height",
    "dtype": "float",
    "unit": "floors",
    "range": "1 or more (smaller values are invalid)",
    "description": "Count of floors given by one source.",
    "values": [],
-   "produced_by": "footprint_downloaders (value columns of the footprints)",
+   "produced_by": "footprint_downloaders.download_footprints(attributes=True) (raw attribute columns of the sources; also the value columns of your own layer)",
    "also_produced_by": [
     "exposure_database.run_height / building_height.normalize_height_columns (renames legacy names)"
    ],
    "derived_from": [],
    "legacy_names": [
-    "overture_num_floors -> overture_n_floors",
-    "osm_levels -> osm_n_floors",
-    "catastro_n_floors, cadastre_n_floors, cadastral_n_floors -> cadaster_n_floors",
-    "field_n_floors -> survey_n_floors"
+    "<source>_n_floors (every prefix)",
+    "overture_num_floors -> overture_nFloors",
+    "osm_levels -> osm_nFloors",
+    "catastro_n_floors, cadastre_n_floors, cadastral_n_floors -> cadaster_nFloors",
+    "field_n_floors -> survey_nFloors"
    ],
-   "notes": "A column listed in `n_floors_priority` is a count of floors, not metres. Default `n_floors_priority`: cadaster_n_floors, survey_n_floors, overture_n_floors, osm_n_floors.",
-   "example": "survey_n_floors = 4",
+   "notes": "A column listed in `n_floors_priority` is a count of floors, not metres. Default `n_floors_priority`: cadaster_nFloors, survey_nFloors, overture_nFloors, osm_nFloors.",
+   "example": "survey_nFloors = 4",
    "members": [
-    "cadaster_n_floors",
-    "survey_n_floors",
-    "overture_n_floors",
-    "osm_n_floors"
+    "cadaster_nFloors",
+    "survey_nFloors",
+    "overture_nFloors",
+    "osm_nFloors"
+   ]
+  },
+  {
+   "name": null,
+   "pattern": "<prefix>_height (your own prefix)",
+   "group": "Height",
+   "dtype": "float",
+   "unit": "m",
+   "range": "2 m or more",
+   "description": "A height column with a prefix of your own (for example `lidar_height`). The code never guesses its rank: it is appended after the listed columns with one warning, or ranked where you list it in `height_priority`.",
+   "values": [],
+   "produced_by": "building_height.normalize_height_columns (reads the column of your own layer)",
+   "also_produced_by": [],
+   "derived_from": [],
+   "legacy_names": [],
+   "notes": "`heightSource` is `user_survey` for an unknown prefix unless you map it with `source_names=`.",
+   "example": "lidar_height = 8.7",
+   "members": [
+    "lidar_height"
    ]
   },
   {
@@ -193,15 +214,15 @@
    ],
    "derived_from": [
     "<source>_height",
-    "<source>_n_floors"
+    "<source>_nFloors"
    ],
    "legacy_names": [],
-   "notes": "The floor height is 2.9 m, or the median `height / n_floors` of at least 50 buildings with a reliable floor count and a reliable height (`good_n_floors`, `good_heights`). The value used is in `gdf.attrs['floor_height']` (with `floor_height_source` = user, median or default, and `floor_height_n`).",
+   "notes": "The floor height is 2.9 m, or the median `height / nFloors` of at least 50 buildings with a trusted floor count (cadaster, survey, Overture, OSM) and a trusted height (photo, cadaster, vantor, survey, Overture, OSM; never GBA or Microsoft). The value used is in `gdf.attrs['floor_height']` (with `floor_height_source` = user, median or default, and `floor_height_n`).",
    "example": "9.6",
    "members": []
   },
   {
-   "name": "height_source",
+   "name": "heightSource",
    "pattern": null,
    "group": "Height",
    "dtype": "string",
@@ -247,17 +268,17 @@
     "exposure_database.run_height (wraps it)"
    ],
    "derived_from": [
-    "height_column"
+    "heightColumn"
    ],
    "legacy_names": [
-    "height_source used to hold the column name (e.g. `gba_height`); that is now `height_column`"
+    "height_source (it held the column name, e.g. `gba_height`; that is now `heightColumn`)"
    ],
-   "notes": "The default map is photo->photo, cadaster->cadaster, vantor->vantor, survey->user_survey, overture->overture, osm->osm, gba->gba, microsoft->microsoft. A custom prefix gives `user_survey` unless you pass `source_names=`. The exact column is in `height_column`. Empty where no height is known.",
+   "notes": "The default map is photo->photo, cadaster->cadaster, vantor->vantor, survey->user_survey, overture->overture, osm->osm, gba->gba, microsoft->microsoft. A custom prefix gives `user_survey` unless you pass `source_names=`. The exact column is in `heightColumn`. Empty where no height is known.",
    "example": "gba",
    "members": []
   },
   {
-   "name": "height_column",
+   "name": "heightColumn",
    "pattern": null,
    "group": "Height",
    "dtype": "string",
@@ -270,7 +291,7 @@
      "meaning": "a height column, e.g. `gba_height`"
     },
     {
-     "value": "<source>_n_floors",
+     "value": "<source>_nFloors",
      "meaning": "a floor-count column that ranks in `height_priority`; its value was multiplied by the floor height"
     }
    ],
@@ -279,13 +300,15 @@
     "exposure_database.run_height (wraps it)"
    ],
    "derived_from": [],
-   "legacy_names": [],
-   "notes": "Use `height_source` for the name of the source and this column for the exact column.",
+   "legacy_names": [
+    "height_column"
+   ],
+   "notes": "Use `heightSource` for the name of the source and this column for the exact column.",
    "example": "gba_height",
    "members": []
   },
   {
-   "name": "n_floors",
+   "name": "nFloors",
    "pattern": null,
    "group": "Height",
    "dtype": "Int64",
@@ -298,22 +321,24 @@
     "exposure_database.run_height (wraps it)"
    ],
    "derived_from": [
-    "<source>_n_floors",
+    "<source>_nFloors",
     "height"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "n_floors"
+   ],
    "notes": "",
    "example": "3",
    "members": []
   },
   {
-   "name": "n_floors_source",
+   "name": "nFloorsSource",
    "pattern": null,
    "group": "Height",
    "dtype": "string",
    "unit": "",
    "range": "",
-   "description": "NAME of the source that gave `n_floors`.",
+   "description": "NAME of the source that gave `nFloors`.",
    "values": [
     {
      "value": "photo",
@@ -357,27 +382,27 @@
     "exposure_database.run_height (wraps it)"
    ],
    "derived_from": [
-    "n_floors_column"
+    "nFloorsColumn"
    ],
    "legacy_names": [
-    "n_floors_source used to hold the column name"
+    "n_floors_source (it held the column name)"
    ],
    "notes": "",
    "example": "cadaster",
    "members": []
   },
   {
-   "name": "n_floors_column",
+   "name": "nFloorsColumn",
    "pattern": null,
    "group": "Height",
    "dtype": "string",
    "unit": "",
    "range": "",
-   "description": "Column that gave `n_floors`, or `height` when it was derived from the height.",
+   "description": "Column that gave `nFloors`, or `height` when it was derived from the height.",
    "values": [
     {
-     "value": "<source>_n_floors",
-     "meaning": "a floor-count column, e.g. `cadaster_n_floors`"
+     "value": "<source>_nFloors",
+     "meaning": "a floor-count column, e.g. `cadaster_nFloors`"
     },
     {
      "value": "height",
@@ -389,56 +414,11 @@
     "exposure_database.run_height (wraps it)"
    ],
    "derived_from": [],
-   "legacy_names": [],
+   "legacy_names": [
+    "n_floors_column"
+   ],
    "notes": "",
-   "example": "cadaster_n_floors",
-   "members": []
-  },
-  {
-   "name": "first_construction_year",
-   "pattern": null,
-   "group": "Year",
-   "dtype": "float",
-   "unit": "year",
-   "range": "calendar year; empty if unknown",
-   "description": "Year the building was first built: cadaster year if there is one, else the survey year, else the remote-sensing estimate (WSF Evolution, falling back to GHSL).",
-   "values": [],
-   "produced_by": "building_year.assign_years (compose_years)",
-   "also_produced_by": [
-    "exposure_database.run_year (calls building_year.assign_years)",
-    "building_year.pipeline_urbanization (the raw remote-sensing estimate)"
-   ],
-   "derived_from": [
-    "cadaster_year",
-    "survey_year",
-    "first_construction_wsf",
-    "first_construction_ghsl"
-   ],
-   "legacy_names": [],
-   "notes": "Which tier was used is in `year_source`.",
-   "example": "1987",
-   "members": []
-  },
-  {
-   "name": "last_modification_year",
-   "pattern": null,
-   "group": "Year",
-   "dtype": "float",
-   "unit": "year",
-   "range": "calendar year; empty if unknown",
-   "description": "Year of the last modification: from the cadaster or survey if given, else the year of the change detected by remote sensing. A value not after the construction year is dropped as inconsistent.",
-   "values": [],
-   "produced_by": "building_year.assign_years (compose_years)",
-   "also_produced_by": [
-    "exposure_database.run_year (calls building_year.assign_years)"
-   ],
-   "derived_from": [
-    "cadaster_last_modification_year",
-    "change_year"
-   ],
-   "legacy_names": [],
-   "notes": "",
-   "example": "2004",
+   "example": "cadaster_nFloors",
    "members": []
   },
   {
@@ -448,29 +428,31 @@
    "dtype": "float",
    "unit": "year",
    "range": "calendar year; empty if unknown",
-   "description": "The more recent of `first_construction_year` and `last_modification_year`.",
+   "description": "Final year of the building: the more recent of its first construction and last modification year, taken from the best tier that has data: cadaster, then your survey, then remote sensing.",
    "values": [],
    "produced_by": "building_year.assign_years (compose_years)",
    "also_produced_by": [
     "exposure_database.run_year (calls building_year.assign_years)"
    ],
    "derived_from": [
-    "first_construction_year",
-    "last_modification_year"
+    "cadaster_year",
+    "survey_year",
+    "rs_firstConstructionYear",
+    "rs_lastModificationYear"
    ],
    "legacy_names": [],
-   "notes": "",
+   "notes": "The tier that was used is in `yearSource`.",
    "example": "2004",
    "members": []
   },
   {
-   "name": "year_source",
+   "name": "yearSource",
    "pattern": null,
    "group": "Year",
    "dtype": "string",
    "unit": "",
    "range": "",
-   "description": "Which tier of data gave the year columns.",
+   "description": "Which tier of data gave `year`.",
    "values": [
     {
      "value": "cadaster",
@@ -494,9 +476,60 @@
     "exposure_database.run_year (calls building_year.assign_years)"
    ],
    "derived_from": [],
-   "legacy_names": [],
+   "legacy_names": [
+    "year_source"
+   ],
    "notes": "",
    "example": "remote_sensing",
+   "members": []
+  },
+  {
+   "name": "rs_firstConstructionYear",
+   "pattern": null,
+   "group": "Year",
+   "dtype": "float",
+   "unit": "year",
+   "range": "calendar year; empty if unknown",
+   "description": "Remote-sensing estimate of the year the building was first built: the WSF Evolution year, falling back to the first GHSL epoch.",
+   "values": [],
+   "produced_by": "building_year.assign_years (compose_years)",
+   "also_produced_by": [
+    "exposure_database.run_year (calls building_year.assign_years)",
+    "building_year.pipeline_urbanization (the raw estimate)"
+   ],
+   "derived_from": [
+    "wsf_firstConstructionYear",
+    "ghsl_firstConstructionYear"
+   ],
+   "legacy_names": [
+    "first_construction_year"
+   ],
+   "notes": "Only remote-sensing values: it is empty where a cadaster or survey year decided (see `yearSource`).",
+   "example": "1987",
+   "members": []
+  },
+  {
+   "name": "rs_lastModificationYear",
+   "pattern": null,
+   "group": "Year",
+   "dtype": "float",
+   "unit": "year",
+   "range": "calendar year; empty if unknown",
+   "description": "Remote-sensing estimate of the last modification: the year of the change detected from Landsat and Sentinel-2 time series. A value not after the construction year is dropped as inconsistent.",
+   "values": [],
+   "produced_by": "building_year.assign_years (compose_years)",
+   "also_produced_by": [
+    "exposure_database.run_year (calls building_year.assign_years)"
+   ],
+   "derived_from": [
+    "rs_changeYear",
+    "rs_changeDetected"
+   ],
+   "legacy_names": [
+    "last_modification_year"
+   ],
+   "notes": "Only remote-sensing values: empty where a cadaster or survey year decided.",
+   "example": "2004",
    "members": []
   },
   {
@@ -508,7 +541,7 @@
    "range": "calendar year",
    "description": "Year of construction given by the cadaster.",
    "values": [],
-   "produced_by": "footprint_downloaders (value column of the footprints)",
+   "produced_by": "footprint_downloaders.download_footprints(attributes=True) (value column of the footprints)",
    "also_produced_by": [
     "exposure_database.run_year / building_year (reads it, keeps it in the output)"
    ],
@@ -529,7 +562,7 @@
    "range": "calendar year",
    "description": "Year of construction from your own field survey.",
    "values": [],
-   "produced_by": "footprint_downloaders (value column of your layer)",
+   "produced_by": "footprint_downloaders.load_user_footprints (value column of your own layer)",
    "also_produced_by": [
     "exposure_database.run_year / building_year (reads it, keeps it in the output)"
    ],
@@ -541,50 +574,54 @@
   },
   {
    "name": null,
-   "pattern": "<source>_first_construction_year",
+   "pattern": "<source>_firstConstructionYear",
    "group": "Year",
    "dtype": "float",
    "unit": "year",
    "range": "calendar year",
    "description": "First-construction year given by the cadaster or by your survey (takes precedence over `<source>_year`).",
    "values": [],
-   "produced_by": "footprint_downloaders (value columns of the footprints)",
+   "produced_by": "footprint_downloaders.load_user_footprints (value column of your own layer or of the cadaster)",
    "also_produced_by": [
     "building_year.compose_years (reads it)"
    ],
    "derived_from": [],
-   "legacy_names": [],
+   "legacy_names": [
+    "<source>_first_construction_year"
+   ],
    "notes": "",
-   "example": "cadaster_first_construction_year = 1975",
+   "example": "cadaster_firstConstructionYear = 1975",
    "members": [
-    "cadaster_first_construction_year",
-    "survey_first_construction_year"
+    "cadaster_firstConstructionYear",
+    "survey_firstConstructionYear"
    ]
   },
   {
    "name": null,
-   "pattern": "<source>_last_modification_year",
+   "pattern": "<source>_lastModificationYear",
    "group": "Year",
    "dtype": "float",
    "unit": "year",
    "range": "calendar year",
    "description": "Last-modification year given by the cadaster or by your survey.",
    "values": [],
-   "produced_by": "footprint_downloaders (value columns of the footprints)",
+   "produced_by": "footprint_downloaders.load_user_footprints (value column of your own layer or of the cadaster)",
    "also_produced_by": [
     "building_year.compose_years (reads it)"
    ],
    "derived_from": [],
-   "legacy_names": [],
+   "legacy_names": [
+    "<source>_last_modification_year"
+   ],
    "notes": "",
-   "example": "survey_last_modification_year = 2010",
+   "example": "survey_lastModificationYear = 2010",
    "members": [
-    "cadaster_last_modification_year",
-    "survey_last_modification_year"
+    "cadaster_lastModificationYear",
+    "survey_lastModificationYear"
    ]
   },
   {
-   "name": "first_construction_wsf",
+   "name": "wsf_firstConstructionYear",
    "pattern": null,
    "group": "Year",
    "dtype": "float",
@@ -597,13 +634,15 @@
     "exposure_database.run_year (calls building_year.assign_years)"
    ],
    "derived_from": [],
-   "legacy_names": [],
+   "legacy_names": [
+    "first_construction_wsf"
+   ],
    "notes": "",
    "example": "1992",
    "members": []
   },
   {
-   "name": "first_construction_ghsl",
+   "name": "ghsl_firstConstructionYear",
    "pattern": null,
    "group": "Year",
    "dtype": "float",
@@ -616,35 +655,39 @@
     "exposure_database.run_year (calls building_year.assign_years)"
    ],
    "derived_from": [],
-   "legacy_names": [],
+   "legacy_names": [
+    "first_construction_ghsl"
+   ],
    "notes": "",
    "example": "1990",
    "members": []
   },
   {
-   "name": "first_construction_difference",
+   "name": "rs_firstConstructionDifference",
    "pattern": null,
    "group": "Year",
    "dtype": "float",
    "unit": "years",
    "range": "0 or more; empty if one source is missing",
-   "description": "Absolute difference in years between `first_construction_wsf` and `first_construction_ghsl`.",
+   "description": "Absolute difference in years between `wsf_firstConstructionYear` and `ghsl_firstConstructionYear`.",
    "values": [],
    "produced_by": "building_year.pipeline_urbanization",
    "also_produced_by": [
     "exposure_database.run_year (calls building_year.assign_years)"
    ],
    "derived_from": [
-    "first_construction_wsf",
-    "first_construction_ghsl"
+    "wsf_firstConstructionYear",
+    "ghsl_firstConstructionYear"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "first_construction_difference"
+   ],
    "notes": "",
    "example": "3",
    "members": []
   },
   {
-   "name": "construction_date_agreement",
+   "name": "rs_constructionDateAgreement",
    "pattern": null,
    "group": "Year",
    "dtype": "string",
@@ -674,15 +717,17 @@
     "exposure_database.run_year (calls building_year.assign_years)"
    ],
    "derived_from": [
-    "first_construction_difference"
+    "rs_firstConstructionDifference"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "construction_date_agreement"
+   ],
    "notes": "",
    "example": "strong",
    "members": []
   },
   {
-   "name": "first_construction_consensus",
+   "name": "rs_firstConstructionConsensus",
    "pattern": null,
    "group": "Year",
    "dtype": "float",
@@ -693,10 +738,12 @@
    "produced_by": "building_year.pipeline_urbanization",
    "also_produced_by": [],
    "derived_from": [
-    "first_construction_wsf",
-    "first_construction_ghsl"
+    "wsf_firstConstructionYear",
+    "ghsl_firstConstructionYear"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "first_construction_consensus"
+   ],
    "notes": "A diagnostic of building_year; `exposure_database.run_year` does not keep it.",
    "example": "1990",
    "members": []
@@ -713,20 +760,24 @@
    "produced_by": "building_year.pipeline_urbanization",
    "also_produced_by": [],
    "derived_from": [],
-   "legacy_names": [],
+   "legacy_names": [
+    "wsf_sampling_method",
+    "ghsl_sampling_method",
+    "ghsl_first_period"
+   ],
    "notes": "Not kept by `exposure_database.run_year`; available when you call building_year directly.",
    "example": "",
    "members": [
     "wsf_valid",
-    "wsf_sampling_method",
-    "ghsl_first_period",
+    "wsf_samplingMethod",
+    "ghsl_firstPeriod",
     "ghsl_valid",
-    "ghsl_sampling_method"
+    "ghsl_samplingMethod"
    ]
   },
   {
    "name": null,
-   "pattern": "change_* (change detection)",
+   "pattern": "rs_change* (change detection)",
    "group": "Year",
    "dtype": "mixed",
    "unit": "",
@@ -735,29 +786,34 @@
    "values": [],
    "produced_by": "building_year.pipeline_changes",
    "also_produced_by": [
-    "building_year.compose_years (reads `change_detected` and `change_year` to set `last_modification_year`)"
+    "building_year.compose_years (reads `rs_changeDetected` and `rs_changeYear` to set `rs_lastModificationYear`)"
    ],
    "derived_from": [],
-   "legacy_names": [],
-   "notes": "`change_years` is the list of all candidate years. These columns feed `last_modification_year`; `exposure_database.run_year` does not keep them.",
-   "example": "",
-   "members": [
-    "change_detected",
-    "change_year",
-    "change_years",
-    "change_year_status",
-    "change_interval_start",
-    "change_interval_end",
-    "change_year_uncertainty",
-    "change_confidence",
-    "change_type_probable",
+   "legacy_names": [
+    "change_* -> rs_change*",
     "changed_pixel_fraction",
     "first_observation_year",
     "last_observation_year"
+   ],
+   "notes": "`rs_changeYears` is the list of all candidate years. These columns feed `rs_lastModificationYear`; `exposure_database.run_year` does not keep them.",
+   "example": "",
+   "members": [
+    "rs_changeDetected",
+    "rs_changeYear",
+    "rs_changeYears",
+    "rs_changeYearStatus",
+    "rs_changeIntervalStart",
+    "rs_changeIntervalEnd",
+    "rs_changeYearUncertainty",
+    "rs_changeConfidence",
+    "rs_changeTypeProbable",
+    "rs_changedPixelFraction",
+    "rs_firstObservationYear",
+    "rs_lastObservationYear"
    ]
   },
   {
-   "name": "roof_material",
+   "name": "rs_roof",
    "pattern": null,
    "group": "Roof",
    "dtype": "string",
@@ -767,7 +823,7 @@
    "values": [
     {
      "value": "dark_shadow",
-     "meaning": "dark pixels, mostly shadow or very dark surfaces (`roof_shadow_dominated_flag` is true)"
+     "meaning": "dark pixels, mostly shadow or very dark surfaces"
     },
     {
      "value": "metalic",
@@ -786,20 +842,70 @@
      "meaning": "the cluster has no label (no mapping was given)"
     }
    ],
-   "produced_by": "roof_material.zonal_assignment (via exposure_database.roof_finish, which prefixes every column with `roof_`)",
+   "produced_by": "roof_material.zonal_assignment",
    "also_produced_by": [
-    "exposure_database.roof_finish (renames the output to `roof_*`)"
+    "exposure_database.roof_finish (returns it; the clustering internals only with `keep_internal=True`)"
    ],
    "derived_from": [
-    "roof_majority_cluster"
+    "rs_roofMajorityCluster"
    ],
-   "legacy_names": [],
-   "notes": "The four K-means clusters are matched to labels on a map (`ed.roof_match`) or by the brightness suggestion (dark_shadow < asphalt < light_concrete < metalic). Check `roof_classification_status` before trusting a value.",
+   "legacy_names": [
+    "roof_material"
+   ],
+   "notes": "The four K-means clusters are matched to labels on a map (`ed.roof_match`) or by the brightness suggestion (dark_shadow < asphalt < light_concrete < metalic). It is empty when the roof has too few valid pixels; a low `rs_roofShare` marks a mixed roof.",
    "example": "light_concrete",
    "members": []
   },
   {
-   "name": "roof_majority_cluster",
+   "name": "rs_roofShare",
+   "pattern": null,
+   "group": "Roof",
+   "dtype": "float",
+   "unit": "",
+   "range": "0 to 1",
+   "description": "Share of the valid roof pixels that belong to the assigned class (the majority cluster). Empty when the building is unclassified; low values mark mixed roofs.",
+   "values": [],
+   "produced_by": "roof_material.zonal_assignment",
+   "also_produced_by": [
+    "exposure_database.roof_finish (returns it; the clustering internals only with `keep_internal=True`)"
+   ],
+   "derived_from": [
+    "rs_roofMajorityPixelCount",
+    "rs_roofValidPixelCount"
+   ],
+   "legacy_names": [
+    "roof_majority_fraction"
+   ],
+   "notes": "In roof_material, below 0.5 (`zonal_assignment.minimum_majority_fraction`) the status is `low_dominance`.",
+   "example": "0.83",
+   "members": []
+  },
+  {
+   "name": "rs_clayRatio",
+   "pattern": null,
+   "group": "Roof",
+   "dtype": "float",
+   "unit": "",
+   "range": "0 or more",
+   "description": "Median over the roof pixels of the per-pixel B11 / B12 (about 1.61 and 2.19 micrometres, surface reflectance; pixels with B11 or B12 below 0.03 are ignored). About 1 for flat spectra (metal, asphalt) and above about 1.15 where the 2.2 micrometre absorption of fired clay, cement and concrete shows. The only roof index kept: a ratio of two shortwave-infrared bands does not follow paint colour, sun angle or shade, which is why brightness, NDBI, NDVI, SWIR albedo, spectral flatness and single-band reflectances were removed.",
+   "values": [],
+   "produced_by": "roof_material.compute_roof_spectra",
+   "also_produced_by": [
+    "exposure_database.roof_finish (returns it; the clustering internals only with `keep_internal=True`)"
+   ],
+   "derived_from": [
+    "B11",
+    "B12"
+   ],
+   "legacy_names": [
+    "roof_clay_ratio"
+   ],
+   "notes": "Weaknesses: very wet roofs raise the ratio a little, and 10 to 20 m pixels mix roof and street.",
+   "example": "1.2",
+   "members": []
+  },
+  {
+   "name": "rs_roofMajorityCluster",
    "pattern": null,
    "group": "Roof",
    "dtype": "int",
@@ -810,13 +916,15 @@
    "produced_by": "roof_material.zonal_assignment (roof_material package only)",
    "also_produced_by": [],
    "derived_from": [],
-   "legacy_names": [],
+   "legacy_names": [
+    "roof_majority_cluster"
+   ],
    "notes": "roof_material package only (not in the exposure database): `exposure_database.roof_finish` drops it unless `keep_internal=True`.",
    "example": "2",
    "members": []
   },
   {
-   "name": "roof_majority_pixel_count",
+   "name": "rs_roofMajorityPixelCount",
    "pattern": null,
    "group": "Roof",
    "dtype": "int",
@@ -827,35 +935,15 @@
    "produced_by": "roof_material.zonal_assignment (roof_material package only)",
    "also_produced_by": [],
    "derived_from": [],
-   "legacy_names": [],
+   "legacy_names": [
+    "roof_majority_pixel_count"
+   ],
    "notes": "roof_material package only (not in the exposure database): `exposure_database.roof_finish` drops it unless `keep_internal=True`.",
    "example": "42",
    "members": []
   },
   {
-   "name": "roof_majority_fraction",
-   "pattern": null,
-   "group": "Roof",
-   "dtype": "float",
-   "unit": "",
-   "range": "0 to 1",
-   "description": "Share of the valid roof pixels that belong to the assigned class (the majority cluster). Empty when the building is unclassified.",
-   "values": [],
-   "produced_by": "roof_material.zonal_assignment (via exposure_database.roof_finish, which prefixes every column with `roof_`)",
-   "also_produced_by": [
-    "exposure_database.roof_finish (renames the output to `roof_*`)"
-   ],
-   "derived_from": [
-    "roof_majority_pixel_count",
-    "roof_valid_pixel_count"
-   ],
-   "legacy_names": [],
-   "notes": "In roof_material, below 0.5 (`zonal_assignment.minimum_majority_fraction`) the status is `low_dominance`.",
-   "example": "0.83",
-   "members": []
-  },
-  {
-   "name": "roof_second_cluster",
+   "name": "rs_roofSecondCluster",
    "pattern": null,
    "group": "Roof",
    "dtype": "int",
@@ -866,13 +954,15 @@
    "produced_by": "roof_material.zonal_assignment (roof_material package only)",
    "also_produced_by": [],
    "derived_from": [],
-   "legacy_names": [],
+   "legacy_names": [
+    "roof_second_cluster"
+   ],
    "notes": "roof_material package only (not in the exposure database): `exposure_database.roof_finish` drops it unless `keep_internal=True`.",
    "example": "1",
    "members": []
   },
   {
-   "name": "roof_second_fraction",
+   "name": "rs_roofSecondShare",
    "pattern": null,
    "group": "Roof",
    "dtype": "float",
@@ -883,13 +973,15 @@
    "produced_by": "roof_material.zonal_assignment (roof_material package only)",
    "also_produced_by": [],
    "derived_from": [],
-   "legacy_names": [],
+   "legacy_names": [
+    "roof_second_fraction"
+   ],
    "notes": "roof_material package only (not in the exposure database): `exposure_database.roof_finish` drops it unless `keep_internal=True`.",
    "example": "0.12",
    "members": []
   },
   {
-   "name": "roof_valid_pixel_count",
+   "name": "rs_roofValidPixelCount",
    "pattern": null,
    "group": "Roof",
    "dtype": "int",
@@ -900,13 +992,15 @@
    "produced_by": "roof_material.zonal_assignment (roof_material package only)",
    "also_produced_by": [],
    "derived_from": [],
-   "legacy_names": [],
+   "legacy_names": [
+    "roof_valid_pixel_count"
+   ],
    "notes": "roof_material package only (not in the exposure database): `exposure_database.roof_finish` drops it unless `keep_internal=True`.",
    "example": "50",
    "members": []
   },
   {
-   "name": "roof_total_pixel_count",
+   "name": "rs_roofTotalPixelCount",
    "pattern": null,
    "group": "Roof",
    "dtype": "int",
@@ -917,13 +1011,15 @@
    "produced_by": "roof_material.zonal_assignment (roof_material package only)",
    "also_produced_by": [],
    "derived_from": [],
-   "legacy_names": [],
+   "legacy_names": [
+    "roof_total_pixel_count"
+   ],
    "notes": "roof_material package only (not in the exposure database): `exposure_database.roof_finish` drops it unless `keep_internal=True`.",
    "example": "64",
    "members": []
   },
   {
-   "name": "roof_nodata_fraction",
+   "name": "rs_roofNodataFraction",
    "pattern": null,
    "group": "Roof",
    "dtype": "float",
@@ -934,16 +1030,18 @@
    "produced_by": "roof_material.zonal_assignment (roof_material package only)",
    "also_produced_by": [],
    "derived_from": [
-    "roof_valid_pixel_count",
-    "roof_total_pixel_count"
+    "rs_roofValidPixelCount",
+    "rs_roofTotalPixelCount"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "roof_nodata_fraction"
+   ],
    "notes": "roof_material package only (not in the exposure database): `exposure_database.roof_finish` drops it unless `keep_internal=True`.",
    "example": "0.22",
    "members": []
   },
   {
-   "name": "roof_cluster_distance_mean",
+   "name": "rs_roofClusterDistanceMean",
    "pattern": null,
    "group": "Roof",
    "dtype": "float",
@@ -954,13 +1052,15 @@
    "produced_by": "roof_material.zonal_assignment (roof_material package only)",
    "also_produced_by": [],
    "derived_from": [],
-   "legacy_names": [],
+   "legacy_names": [
+    "roof_cluster_distance_mean"
+   ],
    "notes": "roof_material package only (not in the exposure database): `exposure_database.roof_finish` drops it unless `keep_internal=True`.",
    "example": "0.31",
    "members": []
   },
   {
-   "name": "roof_cluster_distance_margin",
+   "name": "rs_roofClusterDistanceMargin",
    "pattern": null,
    "group": "Roof",
    "dtype": "float",
@@ -971,13 +1071,15 @@
    "produced_by": "roof_material.zonal_assignment (roof_material package only)",
    "also_produced_by": [],
    "derived_from": [],
-   "legacy_names": [],
+   "legacy_names": [
+    "roof_cluster_distance_margin"
+   ],
    "notes": "roof_material package only (not in the exposure database): `exposure_database.roof_finish` drops it unless `keep_internal=True`.",
    "example": "0.18",
    "members": []
   },
   {
-   "name": "roof_shadow_dominated_flag",
+   "name": "rs_roofShadowDominated",
    "pattern": null,
    "group": "Roof",
    "dtype": "bool",
@@ -997,15 +1099,17 @@
    "produced_by": "roof_material.zonal_assignment (roof_material package only)",
    "also_produced_by": [],
    "derived_from": [
-    "roof_material"
+    "rs_roof"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "roof_shadow_dominated_flag"
+   ],
    "notes": "roof_material package only (not in the exposure database): `exposure_database.roof_finish` drops it unless `keep_internal=True`.",
    "example": "False",
    "members": []
   },
   {
-   "name": "roof_classification_status",
+   "name": "rs_roofClassificationStatus",
    "pattern": null,
    "group": "Roof",
    "dtype": "string",
@@ -1033,15 +1137,17 @@
    "produced_by": "roof_material.zonal_assignment (roof_material package only)",
    "also_produced_by": [],
    "derived_from": [
-    "roof_majority_fraction"
+    "rs_roofShare"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "roof_classification_status"
+   ],
    "notes": "roof_material package only (not in the exposure database): `exposure_database.roof_finish` drops it unless `keep_internal=True`.",
    "example": "classified",
    "members": []
   },
   {
-   "name": "roof_building_id",
+   "name": "rs_roofBuildingId",
    "pattern": null,
    "group": "Roof",
    "dtype": "int",
@@ -1049,156 +1155,15 @@
    "range": "",
    "description": "Integer id roof_material used internally for the building (1..n in footprint order).",
    "values": [],
-   "produced_by": "roof_material.finish (renamed by exposure_database.roof_finish)",
+   "produced_by": "roof_material.finish (roof_material package only)",
    "also_produced_by": [],
    "derived_from": [],
-   "legacy_names": [],
-   "notes": "roof_material needs integer ids; exposure_database maps them back to `id`.",
+   "legacy_names": [
+    "roof_building_id"
+   ],
+   "notes": "roof_material package only (not in the exposure database): `exposure_database.roof_finish` drops it unless `keep_internal=True`. roof_material needs integer ids; exposure_database maps them back to `id`.",
    "example": "12",
    "members": []
-  },
-  {
-   "name": "roof_swir_albedo",
-   "pattern": null,
-   "group": "Roof",
-   "dtype": "float",
-   "unit": "reflectance",
-   "range": "0 to 1",
-   "description": "Mean reflectance of Sentinel-2 bands B11 and B12 (about 1.6 and 2.2 micrometres) over the roof; low for dark asphalt and wet or bituminous surfaces, high for bright concrete and bare metal.",
-   "values": [],
-   "produced_by": "roof_material.compute_roof_spectra",
-   "also_produced_by": [],
-   "derived_from": [
-    "roof_B11",
-    "roof_B12"
-   ],
-   "legacy_names": [],
-   "notes": "",
-   "example": "0.21",
-   "members": []
-  },
-  {
-   "name": "roof_ndbi",
-   "pattern": null,
-   "group": "Roof",
-   "dtype": "float",
-   "unit": "",
-   "range": "-1 to 1",
-   "description": "Normalised difference built-up index (B11 - B08) / (B11 + B08): built-up and dry-mineral surfaces versus vegetation and dark bitumen.",
-   "values": [],
-   "produced_by": "roof_material.compute_roof_spectra",
-   "also_produced_by": [],
-   "derived_from": [
-    "roof_B11",
-    "roof_B08"
-   ],
-   "legacy_names": [],
-   "notes": "",
-   "example": "0.05",
-   "members": []
-  },
-  {
-   "name": "roof_clay_ratio",
-   "pattern": null,
-   "group": "Roof",
-   "dtype": "float",
-   "unit": "",
-   "range": "0 or more",
-   "description": "B11 / B12, the clay-mineral ratio: about 1 for flat spectra (metal, asphalt) and above about 1.15 where the 2.2 micrometre absorption of fired clay, cement and concrete shows.",
-   "values": [],
-   "produced_by": "roof_material.compute_roof_spectra",
-   "also_produced_by": [],
-   "derived_from": [
-    "roof_B11",
-    "roof_B12"
-   ],
-   "legacy_names": [],
-   "notes": "",
-   "example": "1.2",
-   "members": []
-  },
-  {
-   "name": "roof_spectral_flatness",
-   "pattern": null,
-   "group": "Roof",
-   "dtype": "float",
-   "unit": "",
-   "range": "0 or more",
-   "description": "Standard deviation of the band means divided by their mean: near 0 for grey, flat spectra and larger for strongly sloped ones.",
-   "values": [],
-   "produced_by": "roof_material.compute_roof_spectra",
-   "also_produced_by": [],
-   "derived_from": [],
-   "legacy_names": [],
-   "notes": "",
-   "example": "0.18",
-   "members": []
-  },
-  {
-   "name": "roof_brightness",
-   "pattern": null,
-   "group": "Roof",
-   "dtype": "float",
-   "unit": "0-255",
-   "range": "0 to 255",
-   "description": "Mean of the red, green and blue values of the roof. Optional (`include_visible`): it depends on paint and shading.",
-   "values": [],
-   "produced_by": "roof_material.compute_roof_spectra",
-   "also_produced_by": [],
-   "derived_from": [],
-   "legacy_names": [],
-   "notes": "",
-   "example": "148",
-   "members": []
-  },
-  {
-   "name": "roof_ndvi",
-   "pattern": null,
-   "group": "Roof",
-   "dtype": "float",
-   "unit": "",
-   "range": "-1 to 1",
-   "description": "Vegetation index (B08 - B04) / (B08 + B04) of the roof. Optional (`include_visible`).",
-   "values": [],
-   "produced_by": "roof_material.compute_roof_spectra",
-   "also_produced_by": [],
-   "derived_from": [
-    "roof_B08",
-    "roof_B04"
-   ],
-   "legacy_names": [],
-   "notes": "",
-   "example": "0.02",
-   "members": []
-  },
-  {
-   "name": null,
-   "pattern": "roof_<band>",
-   "group": "Roof",
-   "dtype": "float",
-   "unit": "reflectance",
-   "range": "0 to 1",
-   "description": "Mean reflectance of one Sentinel-2 band over the roof. Optional (`include_bands`).",
-   "values": [],
-   "produced_by": "roof_material.compute_roof_spectra",
-   "also_produced_by": [],
-   "derived_from": [],
-   "legacy_names": [],
-   "notes": "",
-   "example": "roof_B11 = 0.24",
-   "members": [
-    "roof_B02",
-    "roof_B03",
-    "roof_B04",
-    "roof_B05",
-    "roof_B06",
-    "roof_B07",
-    "roof_B08",
-    "roof_B8A",
-    "roof_B09",
-    "roof_B11",
-    "roof_B12"
-   ]
   },
   {
    "name": "EC8_eccentricityRatio",
@@ -1896,7 +1861,58 @@
    "members": []
   },
   {
-   "name": "polsby_popper",
+   "name": "NTC23_heightSlenderness",
+   "pattern": null,
+   "group": "Shape",
+   "dtype": "float",
+   "unit": "dimensionless",
+   "range": "",
+   "description": "Building height H / smallest plan dimension B (NTC 2023 §9.3.6). Plan-irregularity parameter of NTC-23 (Mexico).",
+   "values": [],
+   "produced_by": "footprint_attributes.shape.NTC23.heightSlenderness",
+   "also_produced_by": [
+    "exposure_database.run_attributes (calls footprint_attributes.run)"
+   ],
+   "derived_from": [
+    "geometry"
+   ],
+   "legacy_names": [],
+   "notes": "Request all columns of the code with `attributes=['NTC23']`. Footprints are projected to a metric CRS first.",
+   "example": "NTC23_heightSlenderness = 0.12",
+   "members": []
+  },
+  {
+   "name": "compliance_NTC23_heightSlenderness",
+   "pattern": null,
+   "group": "Shape",
+   "dtype": "float",
+   "unit": "score",
+   "range": "0 to 100",
+   "description": "Score of `NTC23_heightSlenderness` against the limit of NTC-23 (Mexico) (100 satisfies the code limit, 0 is the worst violation).",
+   "values": [
+    {
+     "value": "regular (score 100)",
+     "meaning": "`NTC23_heightSlenderness` <= 2.5"
+    },
+    {
+     "value": "slender (score 0)",
+     "meaning": "`NTC23_heightSlenderness` > 2.5"
+    }
+   ],
+   "produced_by": "footprint_attributes.shape.NTC23 (config.NTC23_LIMITS, compliance_score)",
+   "also_produced_by": [
+    "exposure_database.run_attributes (calls footprint_attributes.run)"
+   ],
+   "derived_from": [
+    "NTC23_heightSlenderness"
+   ],
+   "legacy_names": [],
+   "notes": "The label of each range is listed in the table; the column holds the numeric score (the table shows both).",
+   "example": "compliance_NTC23_heightSlenderness = 100",
+   "members": []
+  },
+  {
+   "name": "polsbyPopper",
    "pattern": null,
    "group": "Shape",
    "dtype": "float",
@@ -1904,20 +1920,22 @@
    "range": "(0, 1]",
    "description": "Polsby-Popper compactness index 4 pi A / P^2: near 1 for compact (near-circular) shapes, lower for elongated or irregular footprints. Courtyards are ignored.",
    "values": [],
-   "produced_by": "footprint_attributes.shape.polsby_popper",
+   "produced_by": "footprint_attributes.shape.polsbyPopper",
    "also_produced_by": [
     "exposure_database.run_attributes (calls footprint_attributes.run)"
    ],
    "derived_from": [
     "geometry"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "polsby_popper"
+   ],
    "notes": "",
-   "example": "polsby_popper = 0.7",
+   "example": "polsbyPopper = 0.7",
    "members": []
   },
   {
-   "name": "convex_hull_irregularity",
+   "name": "convexHullIrregularity",
    "pattern": null,
    "group": "Shape",
    "dtype": "float",
@@ -1925,20 +1943,22 @@
    "range": "0 or more",
    "description": "(hull area - footprint area) / footprint area: 0 for a convex shape, higher for deeper or larger setbacks. Interior holes are filled.",
    "values": [],
-   "produced_by": "footprint_attributes.shape.convex_hull_irregularity",
+   "produced_by": "footprint_attributes.shape.convexHullIrregularity",
    "also_produced_by": [
     "exposure_database.run_attributes (calls footprint_attributes.run)"
    ],
    "derived_from": [
     "geometry"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "convex_hull_irregularity"
+   ],
    "notes": "",
-   "example": "convex_hull_irregularity = 0.7",
+   "example": "convexHullIrregularity = 0.7",
    "members": []
   },
   {
-   "name": "inertia_circle_ratio",
+   "name": "inertiaCircleRatio",
    "pattern": null,
    "group": "Shape",
    "dtype": "float",
@@ -1946,20 +1966,22 @@
    "range": "(0, 1]",
    "description": "Polar inertia of the circle with the same area divided by that of the footprint: 1 for a circle, lower for irregular shapes.",
    "values": [],
-   "produced_by": "footprint_attributes.shape.inertia_circle_ratio",
+   "produced_by": "footprint_attributes.shape.inertiaCircleRatio",
    "also_produced_by": [
     "exposure_database.run_attributes (calls footprint_attributes.run)"
    ],
    "derived_from": [
     "geometry"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "inertia_circle_ratio"
+   ],
    "notes": "",
-   "example": "inertia_circle_ratio = 0.7",
+   "example": "inertiaCircleRatio = 0.7",
    "members": []
   },
   {
-   "name": "slenderness_inertia",
+   "name": "slendernessInertia",
    "pattern": null,
    "group": "Shape",
    "dtype": "float",
@@ -1974,27 +1996,29 @@
    "derived_from": [
     "geometry"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "slenderness_inertia"
+   ],
    "notes": "`inertia` takes the sides from the principal axes of inertia.",
-   "example": "slenderness_inertia = 1.8",
+   "example": "slendernessInertia = 1.8",
    "members": []
   },
   {
-   "name": "compliance_EC8_slenderness_inertia",
+   "name": "compliance_EC8_slendernessInertia",
    "pattern": null,
    "group": "Shape",
    "dtype": "float",
    "unit": "score",
    "range": "0 to 100",
-   "description": "Score of `slenderness_inertia` against the Eurocode 8 plan slenderness limit.",
+   "description": "Score of `slendernessInertia` against the Eurocode 8 plan slenderness limit.",
    "values": [
     {
      "value": "regular (score 100)",
-     "meaning": "`slenderness_inertia` <= 4"
+     "meaning": "`slendernessInertia` <= 4"
     },
     {
      "value": "irregular (score 0)",
-     "meaning": "`slenderness_inertia` > 4"
+     "meaning": "`slendernessInertia` > 4"
     }
    ],
    "produced_by": "footprint_attributes.shape.slenderness.inertia (config.SLENDERNESS_LIMITS['EC8'])",
@@ -2002,15 +2026,15 @@
     "exposure_database.run_attributes (calls footprint_attributes.run)"
    ],
    "derived_from": [
-    "slenderness_inertia"
+    "slendernessInertia"
    ],
    "legacy_names": [],
    "notes": "",
-   "example": "compliance_EC8_slenderness_inertia = 100",
+   "example": "compliance_EC8_slendernessInertia = 100",
    "members": []
   },
   {
-   "name": "slenderness_bbox",
+   "name": "slendernessBbox",
    "pattern": null,
    "group": "Shape",
    "dtype": "float",
@@ -2025,27 +2049,29 @@
    "derived_from": [
     "geometry"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "slenderness_bbox"
+   ],
    "notes": "`bbox` takes the sides from the minimum bounding box.",
-   "example": "slenderness_bbox = 1.8",
+   "example": "slendernessBbox = 1.8",
    "members": []
   },
   {
-   "name": "compliance_EC8_slenderness_bbox",
+   "name": "compliance_EC8_slendernessBbox",
    "pattern": null,
    "group": "Shape",
    "dtype": "float",
    "unit": "score",
    "range": "0 to 100",
-   "description": "Score of `slenderness_bbox` against the Eurocode 8 plan slenderness limit.",
+   "description": "Score of `slendernessBbox` against the Eurocode 8 plan slenderness limit.",
    "values": [
     {
      "value": "regular (score 100)",
-     "meaning": "`slenderness_bbox` <= 4"
+     "meaning": "`slendernessBbox` <= 4"
     },
     {
      "value": "irregular (score 0)",
-     "meaning": "`slenderness_bbox` > 4"
+     "meaning": "`slendernessBbox` > 4"
     }
    ],
    "produced_by": "footprint_attributes.shape.slenderness.bbox (config.SLENDERNESS_LIMITS['EC8'])",
@@ -2053,11 +2079,11 @@
     "exposure_database.run_attributes (calls footprint_attributes.run)"
    ],
    "derived_from": [
-    "slenderness_bbox"
+    "slendernessBbox"
    ],
    "legacy_names": [],
    "notes": "",
-   "example": "compliance_EC8_slenderness_bbox = 100",
+   "example": "compliance_EC8_slendernessBbox = 100",
    "members": []
   },
   {
@@ -2095,10 +2121,10 @@
     "exposure_database.run_attributes (calls footprint_attributes.run)"
    ],
    "derived_from": [
-    "contact_force",
-    "contact_confinementRatio",
-    "contact_angularAcc",
-    "contact_angle",
+    "contactForce",
+    "contactConfinementRatio",
+    "contactAngularAcc",
+    "contactAngle",
     "height"
    ],
    "legacy_names": [],
@@ -2107,7 +2133,7 @@
    "members": []
   },
   {
-   "name": "contact_force",
+   "name": "contactForce",
    "pattern": null,
    "group": "Position",
    "dtype": "float",
@@ -2115,7 +2141,7 @@
    "range": "0 or more",
    "description": "Magnitude of the resultant contact force of the neighbours' walls, normalised by the square root of the footprint area. A virtual unit pressure acts on every shared wall; force is proportional to wall length times height.",
    "values": [],
-   "produced_by": "footprint_attributes.position.contact_forces_df",
+   "produced_by": "footprint_attributes.position.contactForces_df",
    "also_produced_by": [
     "exposure_database.run_attributes (calls footprint_attributes.run)"
    ],
@@ -2123,13 +2149,15 @@
     "geometry",
     "height"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "contact_force"
+   ],
    "notes": "0 for isolated buildings.",
    "example": "0.42",
    "members": []
   },
   {
-   "name": "contact_confinementRatio",
+   "name": "contactConfinementRatio",
    "pattern": null,
    "group": "Position",
    "dtype": "float",
@@ -2137,7 +2165,7 @@
    "range": "0 to 1",
    "description": "Share of the total wall force that is opposed by other wall forces: 0 for no opposed walls, 1 for two equal opposite walls.",
    "values": [],
-   "produced_by": "footprint_attributes.position.contact_forces_df",
+   "produced_by": "footprint_attributes.position.contactForces_df",
    "also_produced_by": [
     "exposure_database.run_attributes (calls footprint_attributes.run)"
    ],
@@ -2145,13 +2173,15 @@
     "geometry",
     "height"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "contact_confinementRatio"
+   ],
    "notes": "",
    "example": "0.35",
    "members": []
   },
   {
-   "name": "contact_angularAcc",
+   "name": "contactAngularAcc",
    "pattern": null,
    "group": "Position",
    "dtype": "float",
@@ -2159,7 +2189,7 @@
    "range": "0 or more",
    "description": "Angular-acceleration proxy of the contact forces: momentum times area over the polar inertia I_z.",
    "values": [],
-   "produced_by": "footprint_attributes.position.contact_forces_df",
+   "produced_by": "footprint_attributes.position.contactForces_df",
    "also_produced_by": [
     "exposure_database.run_attributes (calls footprint_attributes.run)"
    ],
@@ -2167,13 +2197,15 @@
     "geometry",
     "height"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "contact_angularAcc"
+   ],
    "notes": "",
    "example": "1.1",
    "members": []
   },
   {
-   "name": "contact_angle",
+   "name": "contactAngle",
    "pattern": null,
    "group": "Position",
    "dtype": "float",
@@ -2181,7 +2213,7 @@
    "range": "0 or more",
    "description": "Force-weighted mean angle between the individual wall forces and the resultant.",
    "values": [],
-   "produced_by": "footprint_attributes.position.contact_forces_df",
+   "produced_by": "footprint_attributes.position.contactForces_df",
    "also_produced_by": [
     "exposure_database.run_attributes (calls footprint_attributes.run)"
    ],
@@ -2189,13 +2221,15 @@
     "geometry",
     "height"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "contact_angle"
+   ],
    "notes": "",
    "example": "0.6",
    "members": []
   },
   {
-   "name": "contact_height",
+   "name": "contactHeight",
    "pattern": null,
    "group": "Position",
    "dtype": "float",
@@ -2210,7 +2244,9 @@
    "derived_from": [
     "height"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "contact_height"
+   ],
    "notes": "Kept by footprint_attributes so a later call can undo the height scaling.",
    "example": "9.6",
    "members": []
@@ -2237,7 +2273,7 @@
    "members": []
   },
   {
-   "name": "contact_resultant",
+   "name": "contactResultant",
    "pattern": null,
    "group": "Position",
    "dtype": "float",
@@ -2248,19 +2284,21 @@
    "produced_by": "exposure_database.thematic.force_attributes",
    "also_produced_by": [
     "exposure_database.run_attributes (sizes=True)",
-    "footprint_attributes.position.contact_force_vectors (the vectors)"
+    "footprint_attributes.position.contactForce_vectors (the vectors)"
    ],
    "derived_from": [
     "geometry",
     "height"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "contact_resultant"
+   ],
    "notes": "",
    "example": "3.2",
    "members": []
   },
   {
-   "name": "contact_resultant_dir",
+   "name": "contactResultantDir",
    "pattern": null,
    "group": "Position",
    "dtype": "float",
@@ -2276,13 +2314,15 @@
     "geometry",
     "height"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "contact_resultant_dir"
+   ],
    "notes": "",
    "example": "90",
    "members": []
   },
   {
-   "name": "size_L1",
+   "name": "sizeL1",
    "pattern": null,
    "group": "Sizes",
    "dtype": "float",
@@ -2298,13 +2338,15 @@
    "derived_from": [
     "geometry"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "size_L1"
+   ],
    "notes": "The map draws L1, L2, a1, a2, b and c as arrows (Building sizes topic).",
-   "example": "size_L1 = 12.4",
+   "example": "sizeL1 = 12.4",
    "members": []
   },
   {
-   "name": "size_L2",
+   "name": "sizeL2",
    "pattern": null,
    "group": "Sizes",
    "dtype": "float",
@@ -2320,13 +2362,15 @@
    "derived_from": [
     "geometry"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "size_L2"
+   ],
    "notes": "",
-   "example": "size_L2 = 12.4",
+   "example": "sizeL2 = 12.4",
    "members": []
   },
   {
-   "name": "size_a1",
+   "name": "sizeA1",
    "pattern": null,
    "group": "Sizes",
    "dtype": "float",
@@ -2342,13 +2386,15 @@
    "derived_from": [
     "geometry"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "size_a1"
+   ],
    "notes": "",
-   "example": "size_a1 = 12.4",
+   "example": "sizeA1 = 12.4",
    "members": []
   },
   {
-   "name": "size_a2",
+   "name": "sizeA2",
    "pattern": null,
    "group": "Sizes",
    "dtype": "float",
@@ -2364,13 +2410,15 @@
    "derived_from": [
     "geometry"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "size_a2"
+   ],
    "notes": "",
-   "example": "size_a2 = 12.4",
+   "example": "sizeA2 = 12.4",
    "members": []
   },
   {
-   "name": "size_b",
+   "name": "sizeB",
    "pattern": null,
    "group": "Sizes",
    "dtype": "float",
@@ -2386,13 +2434,15 @@
    "derived_from": [
     "geometry"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "size_b"
+   ],
    "notes": "",
-   "example": "size_b = 12.4",
+   "example": "sizeB = 12.4",
    "members": []
   },
   {
-   "name": "size_c",
+   "name": "sizeC",
    "pattern": null,
    "group": "Sizes",
    "dtype": "float",
@@ -2408,19 +2458,21 @@
    "derived_from": [
     "geometry"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "size_c"
+   ],
    "notes": "",
-   "example": "size_c = 12.4",
+   "example": "sizeC = 12.4",
    "members": []
   },
   {
-   "name": "size_setback_ratio",
+   "name": "sizeSetbackRatio",
    "pattern": null,
    "group": "Sizes",
    "dtype": "float",
    "unit": "dimensionless",
    "range": "0 or more",
-   "description": "`size_b` divided by the side of the bounding box it is measured along.",
+   "description": "`sizeB` divided by the side of the bounding box it is measured along.",
    "values": [],
    "produced_by": "exposure_database.thematic.size_attributes",
    "also_produced_by": [
@@ -2430,13 +2482,15 @@
    "derived_from": [
     "geometry"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "size_setback_ratio"
+   ],
    "notes": "",
-   "example": "size_setback_ratio = 12.4",
+   "example": "sizeSetbackRatio = 12.4",
    "members": []
   },
   {
-   "name": "size_dir1",
+   "name": "sizeDir1",
    "pattern": null,
    "group": "Sizes",
    "dtype": "float",
@@ -2452,13 +2506,15 @@
    "derived_from": [
     "geometry"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "size_dir1"
+   ],
    "notes": "",
-   "example": "size_dir1 = 12.4",
+   "example": "sizeDir1 = 12.4",
    "members": []
   },
   {
-   "name": "size_dir2",
+   "name": "sizeDir2",
    "pattern": null,
    "group": "Sizes",
    "dtype": "float",
@@ -2474,13 +2530,15 @@
    "derived_from": [
     "geometry"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "size_dir2"
+   ],
    "notes": "",
-   "example": "size_dir2 = 12.4",
+   "example": "sizeDir2 = 12.4",
    "members": []
   },
   {
-   "name": "size_b_dir",
+   "name": "sizeBDir",
    "pattern": null,
    "group": "Sizes",
    "dtype": "float",
@@ -2496,13 +2554,15 @@
    "derived_from": [
     "geometry"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "size_b_dir"
+   ],
    "notes": "",
-   "example": "size_b_dir = 12.4",
+   "example": "sizeBDir = 12.4",
    "members": []
   },
   {
-   "name": "size_c_dir",
+   "name": "sizeCDir",
    "pattern": null,
    "group": "Sizes",
    "dtype": "float",
@@ -2518,14 +2578,16 @@
    "derived_from": [
     "geometry"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "size_c_dir"
+   ],
    "notes": "",
-   "example": "size_c_dir = 12.4",
+   "example": "sizeCDir = 12.4",
    "members": []
   },
   {
    "name": null,
-   "pattern": "diff_<a>_minus_<b>",
+   "pattern": "diff_<a>Minus<B>",
    "group": "Derived",
    "dtype": "float",
    "unit": "m",
@@ -2538,42 +2600,44 @@
     "<a>",
     "<b>"
    ],
-   "legacy_names": [],
-   "notes": "Both names are full height columns, e.g. `diff_overture_height_minus_gba_height`. Empty where one source has no value.",
-   "example": "diff_overture_height_minus_gba_height = 2.0",
+   "legacy_names": [
+    "diff_<a>_minus_<b>"
+   ],
+   "notes": "Both quantities are full height columns written in camelCase, e.g. `diff_overtureHeightMinusGbaHeight` (`overture_height - gba_height`). Empty where one source has no value.",
+   "example": "diff_overtureHeightMinusGbaHeight = 2.0",
    "members": [
-    "diff_photo_height_minus_cadaster_height",
-    "diff_photo_height_minus_vantor_height",
-    "diff_photo_height_minus_survey_height",
-    "diff_photo_height_minus_overture_height",
-    "diff_photo_height_minus_osm_height",
-    "diff_photo_height_minus_gba_height",
-    "diff_photo_height_minus_microsoft_height",
-    "diff_cadaster_height_minus_vantor_height",
-    "diff_cadaster_height_minus_survey_height",
-    "diff_cadaster_height_minus_overture_height",
-    "diff_cadaster_height_minus_osm_height",
-    "diff_cadaster_height_minus_gba_height",
-    "diff_cadaster_height_minus_microsoft_height",
-    "diff_vantor_height_minus_survey_height",
-    "diff_vantor_height_minus_overture_height",
-    "diff_vantor_height_minus_osm_height",
-    "diff_vantor_height_minus_gba_height",
-    "diff_vantor_height_minus_microsoft_height",
-    "diff_survey_height_minus_overture_height",
-    "diff_survey_height_minus_osm_height",
-    "diff_survey_height_minus_gba_height",
-    "diff_survey_height_minus_microsoft_height",
-    "diff_overture_height_minus_osm_height",
-    "diff_overture_height_minus_gba_height",
-    "diff_overture_height_minus_microsoft_height",
-    "diff_osm_height_minus_gba_height",
-    "diff_osm_height_minus_microsoft_height",
-    "diff_gba_height_minus_microsoft_height"
+    "diff_photoHeightMinusCadasterHeight",
+    "diff_photoHeightMinusVantorHeight",
+    "diff_photoHeightMinusSurveyHeight",
+    "diff_photoHeightMinusOvertureHeight",
+    "diff_photoHeightMinusOsmHeight",
+    "diff_photoHeightMinusGbaHeight",
+    "diff_photoHeightMinusMicrosoftHeight",
+    "diff_cadasterHeightMinusVantorHeight",
+    "diff_cadasterHeightMinusSurveyHeight",
+    "diff_cadasterHeightMinusOvertureHeight",
+    "diff_cadasterHeightMinusOsmHeight",
+    "diff_cadasterHeightMinusGbaHeight",
+    "diff_cadasterHeightMinusMicrosoftHeight",
+    "diff_vantorHeightMinusSurveyHeight",
+    "diff_vantorHeightMinusOvertureHeight",
+    "diff_vantorHeightMinusOsmHeight",
+    "diff_vantorHeightMinusGbaHeight",
+    "diff_vantorHeightMinusMicrosoftHeight",
+    "diff_surveyHeightMinusOvertureHeight",
+    "diff_surveyHeightMinusOsmHeight",
+    "diff_surveyHeightMinusGbaHeight",
+    "diff_surveyHeightMinusMicrosoftHeight",
+    "diff_overtureHeightMinusOsmHeight",
+    "diff_overtureHeightMinusGbaHeight",
+    "diff_overtureHeightMinusMicrosoftHeight",
+    "diff_osmHeightMinusGbaHeight",
+    "diff_osmHeightMinusMicrosoftHeight",
+    "diff_gbaHeightMinusMicrosoftHeight"
    ]
   },
   {
-   "name": "height_source_range",
+   "name": "heightSourceRange",
    "pattern": null,
    "group": "Derived",
    "dtype": "float",
@@ -2586,56 +2650,62 @@
    "derived_from": [
     "<source>_height"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "height_source_range"
+   ],
    "notes": "",
    "example": "4.5",
    "members": []
   },
   {
    "name": null,
-   "pattern": "diff_year_<a>_minus_<b>",
+   "pattern": "diff_year<A>Minus<B>",
    "group": "Derived",
    "dtype": "float",
    "unit": "years",
    "range": "",
-   "description": "Difference between two year sources, `a - b`. The sources are cadaster (`cadaster_year`), survey (`survey_year`), wsf (`first_construction_wsf`) and ghsl (`first_construction_ghsl`).",
+   "description": "Difference between two year sources, `a - b`. The sources are cadaster (`cadaster_year`), survey (`survey_year`), wsf (`wsf_firstConstructionYear`) and ghsl (`ghsl_firstConstructionYear`).",
    "values": [],
    "produced_by": "exposure_database.thematic.derive_columns (added when the map is built)",
    "also_produced_by": [],
    "derived_from": [
     "cadaster_year",
     "survey_year",
-    "first_construction_wsf",
-    "first_construction_ghsl"
+    "wsf_firstConstructionYear",
+    "ghsl_firstConstructionYear"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "diff_year_<a>_minus_<b>"
+   ],
    "notes": "",
-   "example": "diff_year_cadaster_minus_wsf = 5",
+   "example": "diff_yearCadasterMinusWsf = 5",
    "members": [
-    "diff_year_cadaster_minus_survey",
-    "diff_year_cadaster_minus_wsf",
-    "diff_year_cadaster_minus_ghsl",
-    "diff_year_survey_minus_wsf",
-    "diff_year_survey_minus_ghsl",
-    "diff_year_wsf_minus_ghsl"
+    "diff_yearCadasterMinusSurvey",
+    "diff_yearCadasterMinusWsf",
+    "diff_yearCadasterMinusGhsl",
+    "diff_yearSurveyMinusWsf",
+    "diff_yearSurveyMinusGhsl",
+    "diff_yearWsfMinusGhsl"
    ]
   },
   {
-   "name": "modification_span_years",
+   "name": "modificationSpanYears",
    "pattern": null,
    "group": "Derived",
    "dtype": "float",
    "unit": "years",
    "range": "",
-   "description": "`last_modification_year - first_construction_year`: how long ago the building was last changed after it was built.",
+   "description": "Last modification year minus first construction year: how long after it was built the building was last changed.",
    "values": [],
    "produced_by": "exposure_database.thematic.derive_columns (added when the map is built)",
    "also_produced_by": [],
    "derived_from": [
-    "first_construction_year",
-    "last_modification_year"
+    "rs_firstConstructionYear",
+    "rs_lastModificationYear"
    ],
-   "legacy_names": [],
+   "legacy_names": [
+    "modification_span_years"
+   ],
    "notes": "",
    "example": "15",
    "members": []
@@ -2811,7 +2881,7 @@
    "entry": 1
   },
   {
-   "name": "geometry_source",
+   "name": "geometrySource",
    "entry": 2
   },
   {
@@ -2851,684 +2921,632 @@
    "entry": 4
   },
   {
-   "name": "cadaster_n_floors",
+   "name": "cadaster_nFloors",
    "entry": 5
   },
   {
-   "name": "survey_n_floors",
+   "name": "survey_nFloors",
    "entry": 5
   },
   {
-   "name": "overture_n_floors",
+   "name": "overture_nFloors",
    "entry": 5
   },
   {
-   "name": "osm_n_floors",
+   "name": "osm_nFloors",
    "entry": 5
   },
   {
-   "name": "height",
+   "name": "lidar_height",
    "entry": 6
   },
   {
-   "name": "height_source",
+   "name": "height",
    "entry": 7
   },
   {
-   "name": "height_column",
+   "name": "heightSource",
    "entry": 8
   },
   {
-   "name": "n_floors",
+   "name": "heightColumn",
    "entry": 9
   },
   {
-   "name": "n_floors_source",
+   "name": "nFloors",
    "entry": 10
   },
   {
-   "name": "n_floors_column",
+   "name": "nFloorsSource",
    "entry": 11
   },
   {
-   "name": "first_construction_year",
+   "name": "nFloorsColumn",
    "entry": 12
   },
   {
-   "name": "last_modification_year",
+   "name": "year",
    "entry": 13
   },
   {
-   "name": "year",
+   "name": "yearSource",
    "entry": 14
   },
   {
-   "name": "year_source",
+   "name": "rs_firstConstructionYear",
    "entry": 15
   },
   {
-   "name": "cadaster_year",
+   "name": "rs_lastModificationYear",
    "entry": 16
   },
   {
-   "name": "survey_year",
+   "name": "cadaster_year",
    "entry": 17
   },
   {
-   "name": "cadaster_first_construction_year",
+   "name": "survey_year",
    "entry": 18
   },
   {
-   "name": "survey_first_construction_year",
-   "entry": 18
-  },
-  {
-   "name": "cadaster_last_modification_year",
+   "name": "cadaster_firstConstructionYear",
    "entry": 19
   },
   {
-   "name": "survey_last_modification_year",
+   "name": "survey_firstConstructionYear",
    "entry": 19
   },
   {
-   "name": "first_construction_wsf",
+   "name": "cadaster_lastModificationYear",
    "entry": 20
   },
   {
-   "name": "first_construction_ghsl",
+   "name": "survey_lastModificationYear",
+   "entry": 20
+  },
+  {
+   "name": "wsf_firstConstructionYear",
    "entry": 21
   },
   {
-   "name": "first_construction_difference",
+   "name": "ghsl_firstConstructionYear",
    "entry": 22
   },
   {
-   "name": "construction_date_agreement",
+   "name": "rs_firstConstructionDifference",
    "entry": 23
   },
   {
-   "name": "first_construction_consensus",
+   "name": "rs_constructionDateAgreement",
    "entry": 24
   },
   {
+   "name": "rs_firstConstructionConsensus",
+   "entry": 25
+  },
+  {
    "name": "wsf_valid",
-   "entry": 25
+   "entry": 26
   },
   {
-   "name": "wsf_sampling_method",
-   "entry": 25
+   "name": "wsf_samplingMethod",
+   "entry": 26
   },
   {
-   "name": "ghsl_first_period",
-   "entry": 25
+   "name": "ghsl_firstPeriod",
+   "entry": 26
   },
   {
    "name": "ghsl_valid",
-   "entry": 25
-  },
-  {
-   "name": "ghsl_sampling_method",
-   "entry": 25
-  },
-  {
-   "name": "change_detected",
    "entry": 26
   },
   {
-   "name": "change_year",
+   "name": "ghsl_samplingMethod",
    "entry": 26
   },
   {
-   "name": "change_years",
-   "entry": 26
-  },
-  {
-   "name": "change_year_status",
-   "entry": 26
-  },
-  {
-   "name": "change_interval_start",
-   "entry": 26
-  },
-  {
-   "name": "change_interval_end",
-   "entry": 26
-  },
-  {
-   "name": "change_year_uncertainty",
-   "entry": 26
-  },
-  {
-   "name": "change_confidence",
-   "entry": 26
-  },
-  {
-   "name": "change_type_probable",
-   "entry": 26
-  },
-  {
-   "name": "changed_pixel_fraction",
-   "entry": 26
-  },
-  {
-   "name": "first_observation_year",
-   "entry": 26
-  },
-  {
-   "name": "last_observation_year",
-   "entry": 26
-  },
-  {
-   "name": "roof_material",
+   "name": "rs_changeDetected",
    "entry": 27
   },
   {
-   "name": "roof_majority_cluster",
+   "name": "rs_changeYear",
+   "entry": 27
+  },
+  {
+   "name": "rs_changeYears",
+   "entry": 27
+  },
+  {
+   "name": "rs_changeYearStatus",
+   "entry": 27
+  },
+  {
+   "name": "rs_changeIntervalStart",
+   "entry": 27
+  },
+  {
+   "name": "rs_changeIntervalEnd",
+   "entry": 27
+  },
+  {
+   "name": "rs_changeYearUncertainty",
+   "entry": 27
+  },
+  {
+   "name": "rs_changeConfidence",
+   "entry": 27
+  },
+  {
+   "name": "rs_changeTypeProbable",
+   "entry": 27
+  },
+  {
+   "name": "rs_changedPixelFraction",
+   "entry": 27
+  },
+  {
+   "name": "rs_firstObservationYear",
+   "entry": 27
+  },
+  {
+   "name": "rs_lastObservationYear",
+   "entry": 27
+  },
+  {
+   "name": "rs_roof",
    "entry": 28
   },
   {
-   "name": "roof_majority_pixel_count",
+   "name": "rs_roofShare",
    "entry": 29
   },
   {
-   "name": "roof_majority_fraction",
+   "name": "rs_clayRatio",
    "entry": 30
   },
   {
-   "name": "roof_second_cluster",
+   "name": "rs_roofMajorityCluster",
    "entry": 31
   },
   {
-   "name": "roof_second_fraction",
+   "name": "rs_roofMajorityPixelCount",
    "entry": 32
   },
   {
-   "name": "roof_valid_pixel_count",
+   "name": "rs_roofSecondCluster",
    "entry": 33
   },
   {
-   "name": "roof_total_pixel_count",
+   "name": "rs_roofSecondShare",
    "entry": 34
   },
   {
-   "name": "roof_nodata_fraction",
+   "name": "rs_roofValidPixelCount",
    "entry": 35
   },
   {
-   "name": "roof_cluster_distance_mean",
+   "name": "rs_roofTotalPixelCount",
    "entry": 36
   },
   {
-   "name": "roof_cluster_distance_margin",
+   "name": "rs_roofNodataFraction",
    "entry": 37
   },
   {
-   "name": "roof_shadow_dominated_flag",
+   "name": "rs_roofClusterDistanceMean",
    "entry": 38
   },
   {
-   "name": "roof_classification_status",
+   "name": "rs_roofClusterDistanceMargin",
    "entry": 39
   },
   {
-   "name": "roof_building_id",
+   "name": "rs_roofShadowDominated",
    "entry": 40
   },
   {
-   "name": "roof_swir_albedo",
+   "name": "rs_roofClassificationStatus",
    "entry": 41
   },
   {
-   "name": "roof_ndbi",
+   "name": "rs_roofBuildingId",
    "entry": 42
   },
   {
-   "name": "roof_clay_ratio",
+   "name": "EC8_eccentricityRatio",
    "entry": 43
   },
   {
-   "name": "roof_spectral_flatness",
+   "name": "compliance_EC8_eccentricityRatio",
    "entry": 44
   },
   {
-   "name": "roof_brightness",
+   "name": "EC8_radiusRatio",
    "entry": 45
   },
   {
-   "name": "roof_ndvi",
+   "name": "compliance_EC8_radiusRatio",
    "entry": 46
   },
   {
-   "name": "roof_B02",
-   "entry": 47
-  },
-  {
-   "name": "roof_B03",
-   "entry": 47
-  },
-  {
-   "name": "roof_B04",
-   "entry": 47
-  },
-  {
-   "name": "roof_B05",
-   "entry": 47
-  },
-  {
-   "name": "roof_B06",
-   "entry": 47
-  },
-  {
-   "name": "roof_B07",
-   "entry": 47
-  },
-  {
-   "name": "roof_B08",
-   "entry": 47
-  },
-  {
-   "name": "roof_B8A",
-   "entry": 47
-  },
-  {
-   "name": "roof_B09",
-   "entry": 47
-  },
-  {
-   "name": "roof_B11",
-   "entry": 47
-  },
-  {
-   "name": "roof_B12",
-   "entry": 47
-  },
-  {
-   "name": "EC8_eccentricityRatio",
-   "entry": 48
-  },
-  {
-   "name": "compliance_EC8_eccentricityRatio",
-   "entry": 49
-  },
-  {
-   "name": "EC8_radiusRatio",
-   "entry": 50
-  },
-  {
-   "name": "compliance_EC8_radiusRatio",
-   "entry": 51
-  },
-  {
    "name": "EC8_compactness",
-   "entry": 52
+   "entry": 47
   },
   {
    "name": "compliance_EC8_compactness",
-   "entry": 53
+   "entry": 48
   },
   {
    "name": "ASCE7_setbackRatio",
-   "entry": 54
+   "entry": 49
   },
   {
    "name": "compliance_ASCE7_setbackRatio",
-   "entry": 55
+   "entry": 50
   },
   {
    "name": "ASCE7_holeRatio",
-   "entry": 56
+   "entry": 51
   },
   {
    "name": "compliance_ASCE7_holeRatio",
-   "entry": 57
+   "entry": 52
   },
   {
    "name": "ASCE7_parallelityAngle",
-   "entry": 58
+   "entry": 53
   },
   {
    "name": "compliance_ASCE7_parallelityAngle",
-   "entry": 59
+   "entry": 54
   },
   {
    "name": "GNDTII_beta1_mainShapeSlenderness",
-   "entry": 60
+   "entry": 55
   },
   {
    "name": "compliance_GNDTII_beta1_mainShapeSlenderness",
-   "entry": 61
+   "entry": 56
   },
   {
    "name": "GNDTII_beta2_setbackRatio",
-   "entry": 62
+   "entry": 57
   },
   {
    "name": "compliance_GNDTII_beta2_setbackRatio",
-   "entry": 63
+   "entry": 58
   },
   {
    "name": "GNDTII_beta4_eccentricityRatio",
-   "entry": 64
+   "entry": 59
   },
   {
    "name": "compliance_GNDTII_beta4_eccentricityRatio",
-   "entry": 65
+   "entry": 60
   },
   {
    "name": "GNDTII_beta6_setbackSlenderness",
-   "entry": 66
+   "entry": 61
   },
   {
    "name": "compliance_GNDTII_beta6_setbackSlenderness",
-   "entry": 67
+   "entry": 62
   },
   {
    "name": "CSCR2010_eccentricityRatio",
-   "entry": 68
+   "entry": 63
   },
   {
    "name": "compliance_CSCR2010_eccentricityRatio",
-   "entry": 69
+   "entry": 64
   },
   {
    "name": "NTC23_setbackRatio",
-   "entry": 70
+   "entry": 65
   },
   {
    "name": "compliance_NTC23_setbackRatio",
-   "entry": 71
+   "entry": 66
   },
   {
    "name": "NTC23_holeRatio",
-   "entry": 72
+   "entry": 67
   },
   {
    "name": "compliance_NTC23_holeRatio",
+   "entry": 68
+  },
+  {
+   "name": "NTC23_heightSlenderness",
+   "entry": 69
+  },
+  {
+   "name": "compliance_NTC23_heightSlenderness",
+   "entry": 70
+  },
+  {
+   "name": "polsbyPopper",
+   "entry": 71
+  },
+  {
+   "name": "convexHullIrregularity",
+   "entry": 72
+  },
+  {
+   "name": "inertiaCircleRatio",
    "entry": 73
   },
   {
-   "name": "polsby_popper",
+   "name": "slendernessInertia",
    "entry": 74
   },
   {
-   "name": "convex_hull_irregularity",
+   "name": "compliance_EC8_slendernessInertia",
    "entry": 75
   },
   {
-   "name": "inertia_circle_ratio",
+   "name": "slendernessBbox",
    "entry": 76
   },
   {
-   "name": "slenderness_inertia",
+   "name": "compliance_EC8_slendernessBbox",
    "entry": 77
   },
   {
-   "name": "compliance_EC8_slenderness_inertia",
+   "name": "blockPosition",
    "entry": 78
   },
   {
-   "name": "slenderness_bbox",
+   "name": "contactForce",
    "entry": 79
   },
   {
-   "name": "compliance_EC8_slenderness_bbox",
+   "name": "contactConfinementRatio",
    "entry": 80
   },
   {
-   "name": "blockPosition",
+   "name": "contactAngularAcc",
    "entry": 81
   },
   {
-   "name": "contact_force",
+   "name": "contactAngle",
    "entry": 82
   },
   {
-   "name": "contact_confinementRatio",
+   "name": "contactHeight",
    "entry": 83
   },
   {
-   "name": "contact_angularAcc",
+   "name": "bearing",
    "entry": 84
   },
   {
-   "name": "contact_angle",
+   "name": "contactResultant",
    "entry": 85
   },
   {
-   "name": "contact_height",
+   "name": "contactResultantDir",
    "entry": 86
   },
   {
-   "name": "bearing",
+   "name": "sizeL1",
    "entry": 87
   },
   {
-   "name": "contact_resultant",
+   "name": "sizeL2",
    "entry": 88
   },
   {
-   "name": "contact_resultant_dir",
+   "name": "sizeA1",
    "entry": 89
   },
   {
-   "name": "size_L1",
+   "name": "sizeA2",
    "entry": 90
   },
   {
-   "name": "size_L2",
+   "name": "sizeB",
    "entry": 91
   },
   {
-   "name": "size_a1",
+   "name": "sizeC",
    "entry": 92
   },
   {
-   "name": "size_a2",
+   "name": "sizeSetbackRatio",
    "entry": 93
   },
   {
-   "name": "size_b",
+   "name": "sizeDir1",
    "entry": 94
   },
   {
-   "name": "size_c",
+   "name": "sizeDir2",
    "entry": 95
   },
   {
-   "name": "size_setback_ratio",
+   "name": "sizeBDir",
    "entry": 96
   },
   {
-   "name": "size_dir1",
+   "name": "sizeCDir",
    "entry": 97
   },
   {
-   "name": "size_dir2",
+   "name": "diff_photoHeightMinusCadasterHeight",
    "entry": 98
   },
   {
-   "name": "size_b_dir",
+   "name": "diff_photoHeightMinusVantorHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_photoHeightMinusSurveyHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_photoHeightMinusOvertureHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_photoHeightMinusOsmHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_photoHeightMinusGbaHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_photoHeightMinusMicrosoftHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_cadasterHeightMinusVantorHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_cadasterHeightMinusSurveyHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_cadasterHeightMinusOvertureHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_cadasterHeightMinusOsmHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_cadasterHeightMinusGbaHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_cadasterHeightMinusMicrosoftHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_vantorHeightMinusSurveyHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_vantorHeightMinusOvertureHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_vantorHeightMinusOsmHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_vantorHeightMinusGbaHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_vantorHeightMinusMicrosoftHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_surveyHeightMinusOvertureHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_surveyHeightMinusOsmHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_surveyHeightMinusGbaHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_surveyHeightMinusMicrosoftHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_overtureHeightMinusOsmHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_overtureHeightMinusGbaHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_overtureHeightMinusMicrosoftHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_osmHeightMinusGbaHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_osmHeightMinusMicrosoftHeight",
+   "entry": 98
+  },
+  {
+   "name": "diff_gbaHeightMinusMicrosoftHeight",
+   "entry": 98
+  },
+  {
+   "name": "heightSourceRange",
    "entry": 99
   },
   {
-   "name": "size_c_dir",
+   "name": "diff_yearCadasterMinusSurvey",
    "entry": 100
   },
   {
-   "name": "diff_photo_height_minus_cadaster_height",
+   "name": "diff_yearCadasterMinusWsf",
+   "entry": 100
+  },
+  {
+   "name": "diff_yearCadasterMinusGhsl",
+   "entry": 100
+  },
+  {
+   "name": "diff_yearSurveyMinusWsf",
+   "entry": 100
+  },
+  {
+   "name": "diff_yearSurveyMinusGhsl",
+   "entry": 100
+  },
+  {
+   "name": "diff_yearWsfMinusGhsl",
+   "entry": 100
+  },
+  {
+   "name": "modificationSpanYears",
    "entry": 101
-  },
-  {
-   "name": "diff_photo_height_minus_vantor_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_photo_height_minus_survey_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_photo_height_minus_overture_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_photo_height_minus_osm_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_photo_height_minus_gba_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_photo_height_minus_microsoft_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_cadaster_height_minus_vantor_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_cadaster_height_minus_survey_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_cadaster_height_minus_overture_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_cadaster_height_minus_osm_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_cadaster_height_minus_gba_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_cadaster_height_minus_microsoft_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_vantor_height_minus_survey_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_vantor_height_minus_overture_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_vantor_height_minus_osm_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_vantor_height_minus_gba_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_vantor_height_minus_microsoft_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_survey_height_minus_overture_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_survey_height_minus_osm_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_survey_height_minus_gba_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_survey_height_minus_microsoft_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_overture_height_minus_osm_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_overture_height_minus_gba_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_overture_height_minus_microsoft_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_osm_height_minus_gba_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_osm_height_minus_microsoft_height",
-   "entry": 101
-  },
-  {
-   "name": "diff_gba_height_minus_microsoft_height",
-   "entry": 101
-  },
-  {
-   "name": "height_source_range",
-   "entry": 102
-  },
-  {
-   "name": "diff_year_cadaster_minus_survey",
-   "entry": 103
-  },
-  {
-   "name": "diff_year_cadaster_minus_wsf",
-   "entry": 103
-  },
-  {
-   "name": "diff_year_cadaster_minus_ghsl",
-   "entry": 103
-  },
-  {
-   "name": "diff_year_survey_minus_wsf",
-   "entry": 103
-  },
-  {
-   "name": "diff_year_survey_minus_ghsl",
-   "entry": 103
-  },
-  {
-   "name": "diff_year_wsf_minus_ghsl",
-   "entry": 103
-  },
-  {
-   "name": "modification_span_years",
-   "entry": 104
   },
   {
    "name": "_arr_L1",
-   "entry": 105
+   "entry": 102
   },
   {
    "name": "_arr_L2",
-   "entry": 106
+   "entry": 103
   },
   {
    "name": "_arr_a1",
-   "entry": 107
+   "entry": 104
   },
   {
    "name": "_arr_a2",
-   "entry": 108
+   "entry": 105
   },
   {
    "name": "_arr_b",
-   "entry": 109
+   "entry": 106
   },
   {
    "name": "_arr_c",
-   "entry": 110
+   "entry": 107
   },
   {
    "name": "_arr_forces",
-   "entry": 111
+   "entry": 108
   },
   {
    "name": "_arr_resultant",
-   "entry": 112
+   "entry": 109
   }
  ]
 }
