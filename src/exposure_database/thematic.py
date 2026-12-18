@@ -43,6 +43,11 @@ def _first_available(df: pd.DataFrame, columns: list[str]) -> pd.Series:
     return out
 
 
+#: Columns with the structural system of a building known from the field, best first.
+TRUTH_COLUMNS = ("survey_structuralSystem", "cadaster_structuralSystem")
+PROB_COLUMN = "ml_structuralSystemProbabilities"
+
+
 def derive_columns(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     """Add cheap derived columns: height/year differences between sources and the year span.
 
@@ -68,6 +73,12 @@ def derive_columns(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     if len(hcols) > 1 and "heightSourceRange" not in out:
         both = pd.concat([num[c] for c in hcols], axis=1)
         out["heightSourceRange"] = (both.max(axis=1) - both.min(axis=1)).where(both.notna().sum(axis=1) > 1).round(2)
+    truth = [c for c in TRUTH_COLUMNS if c in out.columns]
+    if truth and "ml_structuralSystem" in out and "mlAgreement" not in out:
+        known = out[truth].bfill(axis=1).iloc[:, 0]
+        ml = out["ml_structuralSystem"].astype("string")
+        out["mlAgreement"] = pd.Series("no true label", index=out.index).mask(
+            known.notna() & ml.notna(), (known.astype("string") == ml).map({True: "agrees", False: "differs"}))
     ycols = {k: c for k, c in YEAR_SOURCES.items() if c in out.columns}
     for (ka, ca), (kb, cb) in itertools.combinations(ycols.items(), 2):
         name = f"diff_year{_cap(ka)}Minus{_cap(kb)}"
@@ -143,7 +154,7 @@ def _pack(seg: np.ndarray, centre: np.ndarray) -> list[list[int]]:
 
 
 def arrow_columns(fp: gpd.GeoDataFrame, height_column: str = "height", max_contacts: int = 8,
-                  force_percentile: float = 80.0, force_max_side_factor: float = 3.0) -> pd.DataFrame:
+                  force_percentile: float = 80.0, force_max_side_factor: float = 1.5) -> pd.DataFrame:
     """Geometry of the arrows of the Building sizes and Block position topics (hidden ``_arr_*`` columns).
 
     Every value is a flat list ``[x1, y1, x2, y2, ...]`` of segments in integer decimetres east/north of the
@@ -157,7 +168,7 @@ def arrow_columns(fp: gpd.GeoDataFrame, height_column: str = "height", max_conta
       force at the building centroid. All use the **same scale** (metres of arrow per unit of force): the one
       at which the ``force_percentile``-th percentile (default 80) of the arrows, measured as force over the
       longer plan side of their building, is as long as that side. The longer plan side is only a guide: the
-      other ~20% of arrows are longer and are not cut, only limited to ``force_max_side_factor`` (default 3) times
+      other ~20% of arrows are longer and are not cut, only limited to ``force_max_side_factor`` (default 1.5) times
       that side so an extreme force cannot draw an arrow across the neighbourhood.
       Only the ``max_contacts`` largest contacts of a building are drawn.
 
@@ -166,7 +177,7 @@ def arrow_columns(fp: gpd.GeoDataFrame, height_column: str = "height", max_conta
         height_column: Column with heights in metres (weights the wall forces).
         max_contacts: Contact arrows kept per building.
         force_percentile: Percentile of force / plan side that sets the common arrow scale.
-        force_max_side_factor: Longest arrow, in times the longer plan side of its building.
+        force_max_side_factor: Longest arrow, in times the longer plan side of its building (default 1.5).
 
     Returns:
         DataFrame indexed like ``fp`` with the ``_arr_*`` columns (None where not available). The common force
@@ -399,6 +410,12 @@ def thematic_rasters(work, gdf: gpd.GeoDataFrame | None = None, min_pixel_m: flo
                                              class_labels={i + 1: v for i, v in labels.items()}))
     # NaN outside the valid imagery is the files' own nodata (RasterLayer honours it, so those pixels stay transparent)
     add(rdir / "rs_clayRatio.tif", "Clay ratio (rs_clayRatio, 20 m)", cmap="viridis", opacity=0.7)
+    # multispectral image used for the roof classes: bands B02 B03 B04 B05 B06 B07 B08 B8A B09 B11 B12
+    ms = rdir / "sentinel_preprocessed_10m.tif"
+    add(ms, "Multispectral image (Sentinel-2, true colour, 10 m)", rgb=(3, 2, 1), vmin=0.02, vmax=0.25, opacity=1.0,
+        info="Sentinel-2 bands B04, B03 and B02 as red, green and blue.")
+    add(ms, "Multispectral image (Sentinel-2, false colour, 10 m)", rgb=(7, 3, 2), vmin=0.02, vmax=0.5, opacity=1.0,
+        info="Sentinel-2 bands B08, B04 and B03 as red, green and blue. Vegetation is red.")
 
     # year: one raster for the whole area; per-building rasters only as a fallback
     ydir = work / "year"
@@ -410,7 +427,7 @@ def thematic_rasters(work, gdf: gpd.GeoDataFrame | None = None, min_pixel_m: flo
     except Exception as exc:  # no WSF/GHSL cache (every building had a cadaster or survey year) or old package
         warnings.warn(f"whole-area year raster not available ({exc}); rasterising the building years instead")
     if yr is not None:
-        add(yr, "Year (latest of construction and modification, 30 m)", cmap="viridis", vmin=1985, vmax=2025,
+        add(yr, "Year (latest of construction and modification, 30 m)", cmap=fm.presets.YEAR_RAMP, vmin=1985, vmax=2025,
             nodata=0, opacity=0.75, unit="year")
     elif gdf is not None:
         for col, label in (("rs_firstConstructionYear", "First construction year"),
@@ -486,11 +503,11 @@ def thematic_topics(gdf: gpd.GeoDataFrame, rasters=None):
         attrs = _has(cset, "rs_roof", "rs_roofShare", "rs_clayRatio")
         indices = [c for c in cols if c in attrs and c not in ("rs_roof", "rs_roofShare")]
         topics.append(Topic("Roof", "rs_roof", attrs, "3d", [],
-                            available_rasters=_pick(names, "Roof class", "Clay ratio"),
-                            default_rasters=_pick(names, "Roof class"),
+                            available_rasters=_pick(names, "Multispectral image", "Roof class", "Clay ratio"),
+                            default_rasters=_pick(names, "Multispectral image (Sentinel-2, true colour") or _pick(names, "Roof class"),
                             popup=list(dict.fromkeys([*roof, *indices])),
-                            basemap="satellite", description="Roof material per building, the roof class raster "
-                            "and the clay-ratio raster (off by default)."))
+                            description="Roof material per building, the multispectral image, the roof class raster "
+                            "and the clay-ratio raster."))
 
     # 4. year: the combined whole-area raster
     ys = _has(cset, "year", "yearSource", "rs_firstConstructionYear", "rs_lastModificationYear",
@@ -505,6 +522,34 @@ def thematic_topics(gdf: gpd.GeoDataFrame, rasters=None):
                             default_rasters=year_layers[:1],
                             popup=attrs, description="Year per building (cadaster > survey > remote sensing), "
                             "per-source years and their differences, with the whole-area year raster."))
+
+    # 4a. structural system: categorical colours, grey where empty
+    ss = _has(cset, "structuralSystemDetail", "structuralSystem", "structuralSystemSource", "cadaster_structuralSystem",
+              "survey_structuralSystem", "ml_structuralSystem")
+    if "structuralSystem" in cset or "structuralSystemDetail" in cset:
+        first = "structuralSystemDetail" if "structuralSystemDetail" in cset else "structuralSystem"
+        truth = [c for c in TRUTH_COLUMNS if c in cset]
+        dist = {PROB_COLUMN: truth} if PROB_COLUMN in cset else None
+        topics.append(Topic("Structural system", first, ss, "3d", [], default_rasters=[],
+                            popup=[*ss, *([PROB_COLUMN] if dist else [])], distributions=dist,
+                            description="Specific structural system (survey > cadaster > ml), the broad category and the source. "
+                            "Grey where empty."))
+        if "ml_structuralSystemEntropy" in cset:
+            unc = _has(cset, "ml_structuralSystemEntropy", "ml_structuralSystemMargin", "mlAgreement", "structuralSystem")
+            topics.append(Topic("Structural system model", unc[0], unc, "3d", [], default_rasters=[],
+                                popup=[*ss, *_has(cset, "ml_structuralSystemModel", "ml_structuralSystemEntropy",
+                                                  "ml_structuralSystemMargin", "mlAgreement"), *([PROB_COLUMN] if dist else [])],
+                                distributions=dist,
+                                description="How sure the structural system model is. High entropy and a low margin mean "
+                                "the model is unsure. With true labels, the agreement of the model with them."))
+
+    # 4b. quality: categorical colours, grey where empty
+    qs = _has(cset, "codeQuality", "constructionQuality", "year")
+    if "codeQuality" in cset or "constructionQuality" in cset:
+        first = "codeQuality" if "codeQuality" in cset else "constructionQuality"
+        topics.append(Topic("Quality", first, qs, "3d", [], default_rasters=[], popup=qs,
+                            description="Code quality (from the year) and construction quality (from your polygons). "
+                            "Grey where empty."))
 
     # 5. building sizes: light gray buildings (no colour); L1/L2 are thick arrows, a/b/c thin dimension lines with an
     #    end tick (no head) at the main shape (a, solid) and at the setback (b, c, dotted)
@@ -546,7 +591,9 @@ def thematic_topics(gdf: gpd.GeoDataFrame, rasters=None):
                             "contactConfinementRatio", "contactAngularAcc", "contactAngle"), "2d", [],
                             arrows=arrows, popup=pos, default_rasters=[],
                             description="Position in the block and wall-contact forces (arrow length ~ force)."))
-    return topics
+    order = ["Footprints", "Height", "Roof", "Year", "Building sizes", "Shape", "Block position",
+             "Structural system", "Structural system model", "Quality"]
+    return sorted(topics, key=lambda t: order.index(t.name) if t.name in order else len(order))
 
 
 def _warn_skip(step: str, exc: Exception) -> None:

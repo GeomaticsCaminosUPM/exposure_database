@@ -20,6 +20,32 @@ def _aoi_geometry(aoi):
     return aoi
 
 
+def save(gdf: gpd.GeoDataFrame, path: str | Path, layer: str | None = None) -> Path:
+    """Write a table to GeoPackage or GeoParquet.
+
+    GeoPackage and parquet cannot hold dicts. The columns ``structuralSystemDistribution``,
+    ``ml_structuralSystemProbabilities`` and ``constructionQualityDistribution`` are stored as JSON text such as ``{"CR": 0.7, "MUR": 0.3}``. Read them
+    back with :func:`exposure_database.structural_systems.decode_from_storage`.
+
+    Args:
+        gdf (gpd.GeoDataFrame): The table.
+        path (str | Path): Output file. ``.parquet`` writes GeoParquet. Anything else writes GeoPackage.
+        layer (str | None): Layer name of a GeoPackage.
+
+    Returns:
+        Path: The file written.
+    """
+    from .structural_systems import encode_for_storage
+
+    path = Path(path)
+    data = encode_for_storage(gdf)
+    if path.suffix == ".parquet":
+        data.to_parquet(path)
+    else:
+        data.to_file(path, layer=layer, driver="GPKG")
+    return path
+
+
 def get_footprints(
     footprints=None,
     aoi=None,
@@ -90,6 +116,7 @@ def build(
     height: bool = True,
     roof: bool = True,
     year: bool = True,
+    structural_system: bool | None = None,
     attributes: bool | list[str] = True,
     sources=None,
     vantor=None,
@@ -101,16 +128,23 @@ def build(
     height_sources=("gba", "microsoft"),
     height_priority: list[str] | None = None,
     n_floors_priority: list[str] | None = None,
+    structural_system_priority: list[str] | None = None,
+    structural_system_ml=None,
     source_names: dict[str, str] | None = None,
     cluster_labels: dict[int, str] | None = None,
     interactive: bool = False,
     use_cadaster_year: bool = True,
+    country: str | None = None,
+    code_years: dict | str | Path | None = None,
+    construction_polygons=None,
     cache_dir: str | Path | None = None,
     crs=None,
     layer: str = "exposure",
     height_kwargs: dict | None = None,
     roof_kwargs: dict | None = None,
     year_kwargs: dict | None = None,
+    structural_system_kwargs: dict | None = None,
+    quality_kwargs: dict | None = None,
     attributes_kwargs: dict | None = None,
 ) -> gpd.GeoDataFrame:
     """Build the exposure database, following the full workflow in order.
@@ -125,9 +159,16 @@ def build(
         aoi: AOI: bbox ``(minx, miny, maxx, maxy)`` EPSG:4326, geometry,
             GeoDataFrame, vector file or accepted ``AOISelector``.
         footprints: Own footprints (path or GeoDataFrame), ranked first.
-        out: Output GeoPackage (``None`` to skip writing). Work files go to
+        out: Output GeoPackage (``None`` to skip writing). Dict columns are stored as JSON text, see :func:`save`. Work files go to
             ``<out stem>_work`` unless ``cache_dir`` is given.
         height, roof, year: Switch each step.
+        structural_system: Switch the structural system step. ``None`` (default) runs it when a
+            ``*_structuralSystem`` column or ``structural_system_ml`` is present.
+        structural_system_priority: Columns that decide ``structuralSystemDetail``, best first (default
+            ``survey_structuralSystem``, ``cadaster_structuralSystem``, ``ml_structuralSystem``).
+        structural_system_ml: Optional ml result. A callable that takes the footprints and returns codes or a
+            probability table, a probability DataFrame (one column per class), a Series of codes indexed by
+            ``id``, or the name of a column that holds codes.
         attributes: ``True`` (default columns), ``False`` or a list of columns.
         sources: Footprint sources in priority order (cadaster, overture, osm, vantor, gba, microsoft).
         vantor: Your own Vantor footprints (path or GeoDataFrame).
@@ -147,16 +188,29 @@ def build(
         cluster_labels: ``{0: "asphalt", ...}`` roof cluster labels. If None a brightness suggestion is used.
         interactive: Ask the roof labels on the map/terminal instead of using the suggestion.
         use_cadaster_year: Use ``cadaster_year`` / registered cadaster providers for years.
+        country: Country of the buildings (``"costa_rica"``, ``"dominican_republic"``, ``"guatemala"`` have
+            default code years). Optional step: ``codeQuality`` and ``constructionQuality`` are added only when
+            ``country``, ``code_years`` or ``construction_polygons`` is given.
+        code_years: Your own start year per ``codeQuality`` category, ``{"low-code": 1974, "medium-code": 1986,
+            "high-code": 2003}``, a dict per country or a JSON file. Wins over the defaults. Needed for other countries.
+        construction_polygons: GeoDataFrame or file with a ``constructionQuality`` column (``poor``, ``medium``,
+            ``good``, ``very good``) or a distribution (column ``constructionQualityDistribution`` or the four
+            columns ``poor``, ``medium``, ``good``, ``very_good``). A building takes the polygon holding its
+            centroid, the lowest quality wins where polygons overlap. With distributions the column
+            ``constructionQualityDistribution`` is added too. Buildings without information get ``good``
+            (``quality_kwargs={"default_construction_quality": None}`` keeps them empty) and
+            ``constructionQualitySource`` says ``user`` or ``default``.
         cache_dir: Directory for downloads and step outputs.
         crs: Output CRS (default EPSG:4326).
         layer: GeoPackage layer name.
-        height_kwargs, roof_kwargs, year_kwargs, attributes_kwargs: Extra arguments for each step.
+        height_kwargs, roof_kwargs, year_kwargs, structural_system_kwargs, quality_kwargs, attributes_kwargs: Extra arguments for each step.
 
     Returns:
         GeoDataFrame, one row per footprint: ``id, geometrySource``, source value columns,
         ``height, heightSource, heightColumn, nFloors, nFloorsSource, nFloorsColumn``,
+        ``structuralSystemDetail, structuralSystem, structuralSystemSource, structuralSystemDistribution`` (optional),
         ``year, yearSource, rs_firstConstructionYear, rs_lastModificationYear``,
-        ``rs_roof``, ``rs_roofShare`` and the ``rs_*`` spectral indices and footprint-attribute columns.
+        ``codeQuality``, ``constructionQuality`` and ``constructionQualitySource`` (optional), ``rs_roof``, ``rs_roofShare`` and the ``rs_*`` spectral indices and footprint-attribute columns.
     """
     work = (
         Path(cache_dir)
@@ -188,6 +242,11 @@ def build(
         df = step("year", modules.run_year, result, work, use_cadaster_year, **(year_kwargs or {}))
         if df is not None:
             result = add_columns(result, df)
+    if country or code_years or construction_polygons is not None:
+        df = step("quality", modules.run_quality, result, country, code_years, construction_polygons,
+                  **(quality_kwargs or {}))
+        if df is not None:
+            result = add_columns(result, df)
     if roof:
         def _roof():
             cfg = modules.roof_prepare(result, work, aoi=aoi, **(roof_kwargs or {}))
@@ -202,6 +261,20 @@ def build(
         df = step("roof", _roof)
         if df is not None:
             result = add_columns(result, df)
+    # after quality and roof, so the ml model sees codeQuality and the roof columns
+    has_ss = any(str(c).endswith("_structuralSystem") for c in result.columns)
+    if structural_system or (structural_system is None and (has_ss or structural_system_ml is not None)):
+        model = {}
+        if callable(structural_system_ml):
+            model["predictor"] = structural_system_ml
+        elif isinstance(structural_system_ml, pd.DataFrame):
+            model["ml_probabilities"] = structural_system_ml
+        elif structural_system_ml is not None:
+            model["ml_predictions"] = structural_system_ml
+        df = step("structural_system", modules.run_structural_system, result, structural_system_priority,
+                  **model, **(structural_system_kwargs or {}))
+        if df is not None:
+            result = add_columns(result, df)
     if attributes:
         cols = None if attributes is True else attributes
         df = step("attributes", modules.run_attributes, result, cols,
@@ -213,5 +286,5 @@ def build(
     if crs is not None:
         result = result.to_crs(crs)
     if out is not None:
-        result.to_file(out, layer=layer, driver="GPKG")
+        save(result, out, layer=layer)
     return result

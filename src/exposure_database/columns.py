@@ -18,7 +18,7 @@ from typing import Any
 
 import pandas as pd
 
-GROUPS = ["Footprints", "Height", "Year", "Roof", "Shape", "Position", "Sizes", "Derived", "Map-only"]
+GROUPS = ["Footprints", "Height", "Year", "Structural system", "Quality", "Roof", "Shape", "Position", "Sizes", "Derived", "Map-only"]
 
 #: Fields every entry has.
 FIELDS = ["name", "pattern", "group", "dtype", "unit", "range", "description", "values", "produced_by",
@@ -81,6 +81,7 @@ LEGACY_RENAMES = {
     "wsf_sampling_method": "wsf_samplingMethod", "ghsl_sampling_method": "ghsl_samplingMethod",
     "ghsl_first_period": "ghsl_firstPeriod",
     "roof_material": "rs_roof", "roof_majority_fraction": "rs_roofShare", "roof_clay_ratio": "rs_clayRatio",
+    "roof_ndbi": "rs_ndbi", "roof_spectral_flatness": "rs_spectralFlatness",
     "roof_majority_cluster": "rs_roofMajorityCluster", "roof_second_cluster": "rs_roofSecondCluster",
     "roof_second_fraction": "rs_roofSecondShare", "roof_majority_pixel_count": "rs_roofMajorityPixelCount",
     "roof_cluster_distance_mean": "rs_roofClusterDistanceMean", "roof_cluster_distance_margin": "rs_roofClusterDistanceMargin",
@@ -380,7 +381,7 @@ def _roof() -> list[dict]:
     except Exception:  # pragma: no cover
         st = ("classified", "low_dominance", "insufficient_data", "mapping_required")
     try:
-        from roof_material.config import ZonalAssignmentConfig  # noqa: F401
+        from roof_material.config import ZonalAssignmentConfig
         minfrac = ZonalAssignmentConfig().minimum_majority_fraction
     except Exception:  # pragma: no cover
         minfrac = 0.5
@@ -410,12 +411,27 @@ def _roof() -> list[dict]:
         _entry(g, name="rs_clayRatio", dtype="float", range="0 or more",
                description="Median over the roof pixels of the per-pixel B11 / B12 (about 1.61 and 2.19 micrometres, surface reflectance; "
                "pixels with B11 or B12 below 0.03 are ignored). About 1 for flat spectra (metal, asphalt) and above about 1.15 where the "
-               "2.2 micrometre absorption of fired clay, cement and concrete shows. The only roof index kept: a ratio of two shortwave-infrared "
-               "bands does not follow paint colour, sun angle or shade, which is why brightness, NDBI, NDVI, SWIR albedo, spectral flatness "
-               "and single-band reflectances were removed.",
+               "2.2 micrometre absorption of fired clay, cement and concrete shows. A ratio of two shortwave-infrared "
+               "bands does not follow paint colour, sun angle or shade. Clay-mineral band ratio of Sabins (1999), Ore Geology Reviews 14, 157-183.",
                produced_by=sp, also_produced_by=ep, derived_from=["B11", "B12"], legacy_names=["roof_clay_ratio"],
                notes="Weaknesses: very wet roofs raise the ratio a little, and 10 to 20 m pixels mix roof and street.",
                example="1.2"),
+        _entry(g, name="rs_ndbi", dtype="float", range="-1 to 1",
+               description="Median over the roof pixels of the per-pixel (B11 - B08) / (B11 + B08), SWIR1 and near infrared, surface "
+               "reflectance. Normalized Difference Built-up Index of Zha, Gu and Wang (2003), Int. J. Remote Sensing 24(3), 583-594. "
+               "Higher for dry mineral surfaces, lower for vegetation and dark bitumen. A normalized difference does not follow a common "
+               "brightness factor such as shade.",
+               produced_by=sp, also_produced_by=ep, derived_from=["B08", "B11"], legacy_names=["roof_ndbi"],
+               notes="Weaknesses: B08 is high for any vegetation in the pixel and B11 drops with moisture, so green and wet roofs read lower.",
+               example="0.3"),
+        _entry(g, name="rs_spectralFlatness", dtype="float", range="0 or more",
+               description="Median over the roof pixels of the standard deviation of the 11 Sentinel-2 band reflectances divided by their "
+               "mean (a coefficient of variation over the bands, not the Wiener entropy). 0 for a flat spectrum, larger for a sloped one. "
+               "A common brightness factor cancels.",
+               produced_by=sp, also_produced_by=ep, derived_from=["B02", "B03", "B04", "B05", "B06", "B07", "B08", "B8A", "B09", "B11", "B12"],
+               legacy_names=["roof_spectral_flatness"],
+               notes="Weakness: it includes the visible bands, so paint colour enters it.",
+               example="0.4"),
         # clustering internals: roof_material package only
         _entry(g, name="rs_roofMajorityCluster", dtype="int", description="Id (0 to 3) of the K-means cluster that has most of the roof pixels.",
                range="0 to 3", produced_by=zon, legacy_names=["roof_majority_cluster"], example="2"),
@@ -708,9 +724,152 @@ def _map_only() -> list[dict]:
                    notes=note, example="[0, 0, 120, 0]") for n, d in items]
 
 
+def _quality() -> list[dict]:
+    g = "Quality"
+    run = f"{ED}.run_quality"
+    return [
+        _entry(g, name="codeQuality", dtype="string",
+               description="Seismic code level at the time the building was built. Ordinal, from `year` and a year table "
+               "per country. Empty without a table or without a year.",
+               values=[_v("pre-code", "built before the first listed year"), _v("low-code", "first seismic code"),
+                       _v("medium-code", "improved code"), _v("high-code", "modern code")],
+               produced_by=f"{BY}.code_quality.code_quality_column", also_produced_by=[run], derived_from=["year"],
+               notes="Defaults exist for Costa Rica, Dominican Republic and Guatemala. Give your own years with "
+               "`code_years`. No years are guessed for other countries.", example="low-code"),
+        _entry(g, name="constructionQuality", dtype="string",
+               description="How well the building was built, from polygons you draw or supply, else the default `good`. Ordinal.",
+               values=[_v("poor", "worst"), _v("medium", ""), _v("good", ""), _v("very good", "best")],
+               produced_by=run, also_produced_by=[f"{ED}.quality.construction_quality"], derived_from=["geometry"],
+               notes="A building takes the value of the polygon that holds its centroid. Where polygons overlap the "
+               "lowest quality wins. Without polygon information it gets `default_construction_quality`, `good` unless you change it. "
+               "None keeps it empty. See `constructionQualitySource`.",
+               example="medium"),
+        _entry(g, name="constructionQualitySource", dtype="string",
+               description="Where `constructionQuality` came from.",
+               values=[_v("user", "from your polygons or your column"), _v("default", "no information, the default was applied")],
+               produced_by=run, derived_from=["constructionQuality"],
+               notes="A default row has distribution `{good: 1.0}` (or the category you chose) when "
+               "`constructionQualityDistribution` exists. Empty when `default_construction_quality` is None and "
+               "no polygon covers the building.", example="default"),
+        _entry(g, name="constructionQualityDistribution", dtype="object",
+               description="Share of each construction quality category for the building, from polygons with a "
+               "distribution you draw or supply. `constructionQuality` is its dominant category.",
+               produced_by=run, also_produced_by=[f"{ED}.quality.construction_quality_distribution"],
+               derived_from=["geometry"],
+               notes="One dict per building, `{label: fraction}` over poor, medium, good and very good, summing to 1. "
+               "A polygon gives fractions summing to 1 or percentages summing to 100. A polygon with a single label "
+               "puts all weight on it. Where polygons overlap the one with the lowest expected quality wins. A tie "
+               "of the dominant category goes to the lower quality. Only added when the polygons carry "
+               "distributions. Stored as JSON text in files.",
+               example='{"poor": 0.5, "medium": 0.3, "good": 0.2, "very good": 0.0}'),
+    ]
+
+
+def _structural_systems() -> list[dict]:
+    from .structural_systems import GROUPS, SYSTEMS
+
+    g = "Structural system"
+    run = f"{ED}.run_structural_system"
+    valid = [_v(s.code, f"{s.label}. {s.description}") for s in SYSTEMS]
+    group_values = [_v(x.code, f"{x.label}. Default member {x.default}.") for x in GROUPS]
+    return [
+        _entry(g, name="structuralSystem", dtype="string",
+               description="Broad category of the building: the group of `structuralSystemDetail`. This is the simple "
+               "column. The specific code is in `structuralSystemDetail`.",
+               values=group_values, produced_by=run, derived_from=["structuralSystemDetail"],
+               notes="There is no group column. "
+               "Unreinforced masonry (`MUR`) is never grouped with reinforced or confined masonry (`MRC`). "
+               "The coarse class `M` maps to `MRC` with a warning. Use `exposure_database.structural_systems.aggregate_distribution` "
+               "for the distribution at group level. An input column with this name is ignored. A warning is logged if it holds specific codes.",
+               example="MRC"),
+        _entry(g, name="structuralSystemDetail", dtype="string",
+               description="Specific structural system of the building, the single most likely class: the first valid value of "
+               "your survey, then the cadaster, then the ml prediction. Empty if none is valid.",
+               values=valid, produced_by=run, derived_from=["survey_structuralSystem", "cadaster_structuralSystem",
+                                                            "ml_structuralSystem"],
+               notes="Codes come from the fixed list in `exposure_database.structural_systems` (GEM taxonomy based). "
+               "`M` is a coarse class. A specific class is better. A group code is also accepted when only the group is known. "
+               "Unknown input values are logged and treated as missing, and the row falls back to the next source. "
+               "The source is in `structuralSystemSource`. A survey comes first because it is checked in the field. "
+               "Before this version this column was called `structuralSystem`.",
+               example="MCF"),
+        _entry(g, name="structuralSystemSource", dtype="string",
+               description="NAME of the source that gave `structuralSystemDetail`.",
+               values=[_v("cadaster", "the cadaster column"), _v("user_survey", "your survey column"),
+                       _v("ml", "the ml prediction"), _v("none", "no valid value")],
+               produced_by=run, derived_from=["structuralSystemDetail"], example="cadaster"),
+        _entry(g, name="cadaster_structuralSystem", dtype="string",
+               description="Structural system given by the cadaster. It must already be in the GEM format of the fixed list.",
+               values=valid, produced_by="you (input column)", also_produced_by=[f"{run} (reads it, keeps it)"],
+               notes="Case and the documented aliases are accepted. Any other value is reported and treated as missing.",
+               example="CR"),
+        _entry(g, name="survey_structuralSystem", dtype="string",
+               description="Structural system from your own field survey. A survey with a structural system must use "
+               "this column and the fixed list.",
+               values=valid, produced_by="you (input column)", also_produced_by=[f"{run} (reads it, keeps it)"],
+               notes="Case and the documented aliases are accepted. Any other value is reported and treated as missing.",
+               example="MUR"),
+        _entry(g, name="ml_structuralSystem", dtype="string",
+               description="Structural system predicted by the ml model. Optional, lowest priority. It is the most "
+               "likely class of the ml probabilities when you do not give it.",
+               values=valid, produced_by=f"{run} (from `ml_predictions`, `ml_probabilities` or `predictor`)",
+               notes="The model package (ml_structural_system_models) is not imported by exposure_database. For the shipped model, "
+               "`S/W` and `MUR/E/I` stay combined classes. The class is weak for these two. Use the probabilities.",
+               example="MCF"),
+        _entry(g, name="ml_structuralSystemModel", dtype="string",
+               description="Variant of the ml model that predicted the row. Present when the predictor gives it.",
+               values=[_v("full", "codeQuality and the three roof values"),
+                       _v("no_code_quality", "roof values, no codeQuality"),
+                       _v("no_roof", "codeQuality, no roof values"),
+                       _v("no_code_quality_no_roof", "neither")],
+               produced_by=f"{run} (from the `predictor`)",
+               notes="The shipped model chooses the variant of each row from `codeQuality`, `rs_clayRatio`, `rs_ndbi` and "
+               "`rs_spectralFlatness`. Rows with missing values fall back to a smaller variant.",
+               example="full"),
+        _entry(g, name="ml_structuralSystemPrior", dtype="string",
+               description="Source of the class prior the ml model used for the row. Present when the predictor is "
+               "called with `priors=`.",
+               values=[_v("none", "no prior"), _v("area", "prior of the whole area"), _v("estimated", "prior estimated from the data"),
+                       _v("region:<name>", "prior of the named region or polygon")],
+               produced_by=f"{run} (from the `predictor`)", example="region:north"),
+        _entry(g, name="ml_structuralSystemEntropy", dtype="float",
+               description="Entropy of the ml class probabilities of the row. Present when the predictor gives it.",
+               produced_by=f"{run} (from the `predictor`)", example="0.9"),
+        _entry(g, name="ml_structuralSystemMargin", dtype="float",
+               description="Probability of the top class minus the second class. Present when the predictor gives it.",
+               produced_by=f"{run} (from the `predictor`)", example="0.2"),
+        _entry(g, name="ml_structuralSystemProbabilities", dtype="object",
+               description="Probabilities of the ml model, one dict {code: probability} per building. Optional.",
+               produced_by=f"{run} (from `ml_probabilities` or `predictor`)", also_produced_by=["you (input column)"],
+               notes="Codes of the fixed list, aliases accepted, rows scaled to sum to 1. As an input you can also give "
+               "one column per class named `ml_structuralSystemProbabilities_<code>`. A file stores the dict as JSON "
+               "text, see `exposure_database.save`.", example='{"MCF": 0.6, "MUR": 0.4}'),
+        _entry(g, name="structuralSystemDistribution", dtype="object",
+               description="Structural system as a probability distribution: one dict {code: probability} per "
+               "building, codes from the fixed list, probabilities sum to 1. Empty (None) where there is nothing.",
+               produced_by=run, derived_from=["structuralSystemDetail", "ml_structuralSystemProbabilities"],
+               notes="Where `structuralSystemDetail` comes from the survey or the cadaster, the distribution is 1.0 on that "
+               "class. Where it comes from the ml model, it is the ml probabilities. A building with no ml "
+               "probabilities gets None, never a guess. Combined classes (`S/W`, `MUR/E/I`, joined by `/`) are valid keys and stay "
+               "one key unless `expand_combined=True`. A file stores it as JSON text, see `exposure_database.save`. "
+               "Downstream packages can mix capacity curves by these probabilities.",
+               example='{"MCF": 0.6, "MUR": 0.4}'),
+        _entry(g, name="structuralSystemMemberWeights", dtype="object",
+               description="Member weights of the combined classes in `structuralSystemDistribution`, one dict "
+               "{combined class: {member code: weight}} per building. Only for buildings with a combined class.",
+               produced_by=run, derived_from=["structuralSystemDistribution"],
+               notes="A combined class such as `S/W` or `MUR/E/I` means one of its members, unknown which. The weights "
+               "say how likely each member is and sum to 1 per class. They come from the predictor (the model card "
+               "default shares, or the member shares of the `priors` of the area or region) and are equal for survey and "
+               "cadaster values. `seismic_vulnerability` reads this column to weight the capacity curves of the members. "
+               "A file stores it as JSON text.",
+               example='{"S/W": {"S_LFM": 0.25, "W": 0.75}}'),
+    ]
+
+
 def build_catalog() -> list[dict]:
     """Build the catalogue (reads the parameter registry of footprint_attributes)."""
-    cat = [*_footprints(), *_heights(), *_years(), *_roof(), *_shape_entries(), *_position_entries(), *_sizes(), *_derived(),
+    cat = [*_footprints(), *_heights(), *_years(), *_structural_systems(), *_quality(), *_roof(), *_shape_entries(), *_position_entries(), *_sizes(), *_derived(),
            *_map_only()]
     olds: dict[str, list[str]] = {}
     for old, new in LEGACY_RENAMES.items():

@@ -48,6 +48,9 @@ def test_topics_set_default_rasters_for_layers_that_exist():
     t = {x.name: x for x in thematic_topics(g, layers)}
     assert t["Height"].default_rasters == ["DTM elevation"]
     assert t["Roof"].default_rasters == ["Roof class"]
+    ms = _layers("Multispectral image (Sentinel-2, true colour, 10 m)", "Roof class raster (4 m, whole AOI)")
+    assert {x.name: x for x in thematic_topics(g, ms)}["Roof"].default_rasters == ["Multispectral image (Sentinel-2, true colour"]
+    assert {x.name: x for x in thematic_topics(g, ms)}["Roof"].basemap is None
     assert t["Year"].default_rasters == ["Year (latest"]
     # without the layers nothing is promised
     t = {x.name: x for x in thematic_topics(g, [])}

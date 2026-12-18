@@ -14,7 +14,9 @@ AOI (fancymaps.select_aoi: file | place | bbox, accepted on a map)
   -> heights      photo_height > cadaster_height > vantor_height > cadaster_nFloors > survey_height > survey_nFloors > overture_height/nFloors > osm_height/nFloors > gba_height > microsoft_height
                   => height, heightSource, nFloors
   -> year         cadaster > survey > remote sensing => year, yearSource (+ rs_firstConstructionYear, rs_lastModificationYear)
-  -> roof         K-means ids 0..3 matched to labels on an interactive map => rs_roof, rs_roofShare, rs_clayRatio
+  -> structural system  optional: survey > cadaster > ml => structuralSystemDetail, structuralSystem (group), structuralSystemSource, structuralSystemDistribution (fixed list)
+  -> quality      optional: codeQuality (year + year table), constructionQuality (your polygons)
+  -> roof         K-means ids 0..3 matched to labels on an interactive map => rs_roof, rs_roofShare, rs_clayRatio, rs_ndbi, rs_spectralFlatness
   -> attributes   footprint_attributes shape columns (EC8, GNDTII, position, ...)
   -> exposure.gpkg + thematic 3D/2D map (topics: footprints, height, roof, year, sizes, shape, block position)
 ```
@@ -25,7 +27,9 @@ AOI (fancymaps.select_aoi: file | place | bbox, accepted on a map)
 | footprints | [footprint_downloaders](https://github.com/GeomaticsCaminosUPM/footprint_downloaders) | `id, geometrySource`, source value columns |
 | heights | [building_height](https://github.com/GeomaticsCaminosUPM/building_height) | `height, heightSource, heightColumn, nFloors, nFloorsSource, nFloorsColumn` |
 | year | [building_year](https://github.com/GeomaticsCaminosUPM/building_year) | `year, yearSource, rs_firstConstructionYear, rs_lastModificationYear` |
-| roof | [roof_material](https://github.com/GeomaticsCaminosUPM/roof_material) | `rs_roof` (dark_shadow, metalic, light_concrete, asphalt), `rs_roofShare`, `rs_clayRatio` (SWIR1/SWIR2 ratio, the paint-, sun-, moisture- and vegetation-dependent indices are not provided) |
+| structural system (optional) | `exposure_database.structural_systems` | `structuralSystemDetail` (specific code), `structuralSystem` (broad group), `structuralSystemSource`, `structuralSystemDistribution` (a dict of probabilities, stored as JSON text in files). Inputs `survey_structuralSystem` and `cadaster_structuralSystem` (GEM format) use the fixed list, see the docs page Structural systems. `M` is a coarse class, a specific class is better. The survey comes first, it is checked in the field. An ml prediction is optional (`structural_system_ml=`). `I` (informal building) is a package extension, not a GEM class, and never combines. `label_map=` maps legacy labels such as `{"M": "MRC"}` without a warning. Unknown values are logged and treated as missing. The row falls back to the next source. |
+| quality (optional) | `building_year.code_quality` and your polygons | `codeQuality` (`pre-code`, `low-code`, `medium-code`, `high-code`), `constructionQuality` (`poor`, `medium`, `good`, `very good`, default `good`), `constructionQualitySource` (`user`, `default`) |
+| roof | [roof_material](https://github.com/GeomaticsCaminosUPM/roof_material) | `rs_roof` (dark_shadow, metalic, light_concrete, asphalt), `rs_roofShare`, `rs_clayRatio` (SWIR1/SWIR2), `rs_ndbi` ((SWIR1 - NIR)/(SWIR1 + NIR)), `rs_spectralFlatness` (spread of the band reflectances over their mean). The three do not follow brightness. Albedo, NDVI, brightness and single bands are opt-in with `columns` |
 | attributes | [footprint_attributes](https://github.com/GeomaticsCaminosUPM/footprint_attributes) | EC8, GNDTII, ASCE7, NTC23, CSCR2010, `polsbyPopper`, `blockPosition`, `sizeL1` ... |
 
 Maps use [fancymaps](https://github.com/GeomaticsCaminosUPM/fancymaps).
@@ -62,7 +66,7 @@ ed.build(aoi, cluster_labels={0: "asphalt", 1: "metalic", 2: "light_concrete", 3
 ed.build(aoi, roof=False, year=False, attributes=["EC8"])
 ```
 
-Step by step (what the notebook does): `get_footprints`, `run_height`, `run_year`,
+Step by step (what the notebook does): `get_footprints`, `run_height`, `run_year`, `run_structural_system`,
 `roof_prepare` -> `roof_match` (map) -> `roof_finish`, `run_attributes`. Each
 result is joined with `add_columns`.
 
@@ -71,7 +75,7 @@ EC8 columns use the hollow-box model of `footprint_attributes` >= 1.1.1: `EC8_ra
 Heights: the best available source per building wins (`heightSource`). Values below 2 m are invalid.
 A floor-count column that outranks the best height is converted with the floor height. `nFloors` comes from the
 trusted counts (cadaster, survey, Overture, OSM), else `height / floor height` (2.9 m, or the median of
-trusted data when >= 50 buildings have it). Years: `year` is the more recent of the first construction and the last modification year of the best
+trusted data when >= 50 buildings have it). Quality is optional: `ed.build(aoi, country="costa_rica")` adds `codeQuality` from `year` (defaults for Costa Rica, Dominican Republic and Guatemala, `code_years={"low-code": 1970, ...}` for your own years or other countries, empty without a table). `constructionQuality` comes from `construction_polygons=` (lowest quality wins where they overlap). Buildings without information get `good` and `constructionQualitySource` is `default` (`quality_kwargs={"default_construction_quality": None}` keeps them empty). Years: `year` is the more recent of the first construction and the last modification year of the best
 tier (cadaster > survey > remote sensing, `yearSource`).
 
 ## Naming conventions

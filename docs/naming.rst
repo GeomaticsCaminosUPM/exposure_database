@@ -40,12 +40,14 @@ Prefixes
    * - ``rs_``
      - **remote sensing** (satellite or aerial analysis made by this project). Used when the name alone does not say
        the source: ``rs_firstConstructionYear``, ``rs_lastModificationYear``, ``rs_roof``, ``rs_roofShare``,
-       ``rs_clayRatio``,
+       ``rs_clayRatio``, ``rs_ndbi``, ``rs_spectralFlatness``,
        ``rs_changeDetected`` ...
    * - ``survey_``
      - your own **field survey**
    * - ``cadaster_``
      - the **cadaster** / land registry
+   * - ``ml_``
+     - a machine learning prediction: ``ml_structuralSystem``, ``ml_structuralSystemProbabilities``
    * - ``photo_``
      - photogrammetry: drone or aerial photos, DSM, point cloud, lidar
    * - ``vantor_``
@@ -112,6 +114,16 @@ These are the **final** values the steps choose. Each one has a companion that s
    * - ``year``, ``yearSource``
      - final year (the more recent of first construction and last modification) and its tier: ``cadaster``,
        ``survey``, ``remote_sensing`` or ``none``
+   * - ``structuralSystemDetail``, ``structuralSystem``, ``structuralSystemSource``, ``structuralSystemDistribution``
+     - specific structural system (24 codes, plus the coarse ``S`` and ``M``), its broad group (``structuralSystem``, replaces ``structuralSystemGroup``), the source of the detail (``user_survey``, ``cadaster``, ``ml``, ``none``) and the same result as a
+       probability distribution (a dict ``{code: probability}`` per building). Values come from the fixed list on
+       :doc:`structural_systems`. Inputs: ``survey_structuralSystem``, ``cadaster_structuralSystem`` (already in GEM
+       format) and optional ``ml_structuralSystem`` with ``ml_structuralSystemProbabilities``. Priority: survey,
+       cadaster, ml
+   * - ``codeQuality``
+     - optional. ``pre-code``, ``low-code``, ``medium-code`` or ``high-code``, from ``year`` and a year table per country
+   * - ``constructionQuality``
+     - optional. ``poor``, ``medium``, ``good`` or ``very good``, from your polygons (lowest wins where they overlap)
    * - ``blockPosition``
      - position in the block: ``isolated``, ``lateral``, ``corner``, ``confined``, ``torque``
 
@@ -204,6 +216,50 @@ If no tier has a value, ``yearSource`` is ``none``. Remote sensing runs only for
 survey year, so ``rs_firstConstructionYear`` and ``rs_lastModificationYear`` are empty where a cadaster or survey
 year decided.
 
+Quality columns
+---------------
+
+``codeQuality`` uses the building ``year`` and a table of start years. Built-in tables exist for ``costa_rica``
+(1974 low, 1986 moderate, 2003 high), ``dominican_republic`` (1979 low, 2011 moderate) and ``guatemala`` (1996 low).
+A building built before the first year is ``pre-code``. Your own years replace the defaults and work for any country.
+Without a table the column is empty.
+
+``constructionQuality`` comes from polygons you supply. A building takes the value of the polygon that holds its
+centroid. If polygons overlap, the lowest quality wins. A building with no information gets ``good``, also when a
+polygon file exists but does not cover it. ``constructionQualitySource`` is ``user`` for polygon values and ``default``
+for the default. A default row gets the distribution ``{good: 1.0}`` if ``constructionQualityDistribution`` exists.
+Pass ``default_construction_quality`` to change the category, or ``None`` to leave those buildings empty.
+
+A polygon can hold a distribution over the four categories instead of one label. Give it in a dict or JSON column
+``constructionQualityDistribution``, or in four columns ``poor``, ``medium``, ``good`` and ``very_good``. Shares are
+fractions that sum to 1 or percentages that sum to 100. Anything else is an error. Each building then gets
+``constructionQualityDistribution`` (``{label: fraction}``) and ``constructionQuality`` is its dominant category. A tie
+goes to the lower quality. Where polygons overlap, the polygon with the lowest expected quality wins. A polygon with a
+single label puts all weight on it, so files with only ``constructionQuality`` work as before and get no new column.
+
+Sources of the year tables
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The years are the dates of the national seismic codes. The class names (low, moderate, high) are a modelling choice and
+no source defines them.
+
+* Costa Rica. Verified. The Código Sísmico de Costa Rica lists the first edition 1974, the second edition 1986 and the
+  third edition 2003 (Editorial Tecnológica de Costa Rica). The third edition is the CSCR 2002, approved by the CFIA in
+  November 2002 and printed in 2003. Source: CSCR 2010 Revisión 2014, edition page,
+  https://iisee.kenken.go.jp/worldlist/12_CostaRica/CSCR2010-R14.pdf and the code evaluation at
+  https://www.eird.org/cd/acs/English/CodeEval/SpaSpeak/Seismic/CRICAsce.pdf. The fourth edition (CSCR 2010, printed
+  2011) is not a separate class.
+* Dominican Republic. 1979 verified as the approval date (December 1979) of the provisional recommendations Norm M-001.
+  The text is a recommendation, so its legal force is not confirmed. 2011 verified as the year of the Reglamento para
+  el Diseño Sísmico R-001 of the Ministerio de Obras Públicas. Sources:
+  https://www.eird.org/cd/acs/English/CodeEval/SpaSpeak/Seismic/DRsce.pdf and
+  https://iisee.kenken.go.jp/worldlist/Web/14_DominicanRepublic.htm. The exact date of legal adoption of R-001 is not
+  confirmed.
+* Guatemala. 1996 verified as the year of the Normas Estructurales de Diseño y Construcción Recomendadas, the first
+  recommended AGIES standard (https://www.eird.org/cd/acs/English/CodeEval/SpaSpeak/Seismic/GUATsce.pdf). The sources
+  disagree on the year of the later editions (NR-1 2000 or 2002, NSE 2010), so no later class is set. Unverified. The
+  standards are recommended, not state law.
+
 Columns of the result
 ---------------------
 
@@ -245,7 +301,16 @@ Every column, with its values and origin, is in the :doc:`column_reference`.
      - share of the roof pixels in that class (low: mixed roof, empty: unclassified)
    * -
      - ``rs_clayRatio``
-     - material index: median SWIR1 / SWIR2 ratio of the roof pixels (the only index that does not follow paint, sun, moisture or vegetation)
+     - material index: median SWIR1 / SWIR2 ratio of the roof pixels
+   * -
+     - ``rs_ndbi``
+     - median (SWIR1 - NIR) / (SWIR1 + NIR) of the roof pixels, -1 to 1
+   * -
+     - ``rs_spectralFlatness``
+     - median of the standard deviation of the band reflectances divided by their mean, 0 for a flat spectrum
+   * - quality
+     - ``codeQuality``, ``constructionQuality``
+     - optional, see above
    * - attributes
      - ``{NORM}_{parameter}``, e.g. ``EC8_radiusRatio``, ``GNDTII_beta2_setbackRatio``, ``NTC23_heightSlenderness``
      - shape indices by code (``EC8``, ``GNDTII``, ``ASCE7``, ``NTC23``, ``CSCR2010``)
@@ -290,12 +355,11 @@ ids get a ``_2``, ``_3`` suffix. Downloaded footprints get ``<source>/<number>``
 Old names
 ---------
 
-The convention changed from snake_case. **Old names are renamed with a warning** when you pass them in (for
+**Old snake_case names are renamed with a warning** when you pass them in (for
 example ``n_floors`` columns of your own layer, ``drone_height`` to ``photo_height``, ``catastro_*`` and
 ``cadastre_*`` to ``cadaster_*``, ``overture_num_floors`` to ``overture_nFloors``, ``osm_levels`` to ``osm_nFloors``).
 Ambiguous names such as ``height`` or ``num_floors`` are never guessed: map them, for example
-``column_map={"height": "survey_height"}``. The columns the database writes are renamed without warning:
-the new name is the only one in the output.
+``column_map={"height": "survey_height"}``. The columns the database writes use only the new name.
 
 .. list-table::
    :header-rows: 1
@@ -329,8 +393,12 @@ the new name is the only one in the output.
      - ``rs_roofShare``
    * - ``roof_clay_ratio``
      - ``rs_clayRatio``
+   * - ``roof_ndbi``
+     - ``rs_ndbi``
+   * - ``roof_spectral_flatness``
+     - ``rs_spectralFlatness``
    * - ``roof_swir_albedo``, ``roof_ndbi``, ``roof_spectral_flatness``, ``roof_brightness``, ``roof_ndvi``, ``roof_<band>``
-     - removed (they depend on paint, sun, moisture or nearby vegetation)
+     - not produced (they depend on paint, sun, moisture or nearby vegetation)
    * - ``roof_majority_cluster`` and the other clustering columns
      - ``rs_roofMajorityCluster`` etc. (``roof_material`` package only)
    * - ``polsby_popper``, ``convex_hull_irregularity``, ``inertia_circle_ratio``

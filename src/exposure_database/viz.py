@@ -7,7 +7,7 @@ import geopandas as gpd
 #: Columns shown by default (keeps the embedded HTML light); others are dropped.
 MAP_COLUMNS = [
     "id", "geometrySource", "height", "heightSource", "heightColumn", "nFloors", "nFloorsSource", "year", "yearSource",
-    "rs_firstConstructionYear", "rs_lastModificationYear", "rs_roof", "blockPosition",
+    "rs_firstConstructionYear", "rs_lastModificationYear", "codeQuality", "constructionQuality", "rs_roof", "blockPosition",
     "bearing", "EC8_eccentricityRatio", "EC8_radiusRatio", "EC8_compactness", "GNDTII_beta1_mainShapeSlenderness",
     "GNDTII_beta2_setbackRatio", "GNDTII_beta4_eccentricityRatio", "NTC23_heightSlenderness", "polsbyPopper",
     "convexHullIrregularity",
@@ -283,6 +283,29 @@ def default_topics(gdf, rasters=None):
     return thematic_topics(gdf, rasters)
 
 
+def add_arrow_columns(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """Add the hidden ``_arr_*`` columns that the Building sizes and Block position topics draw.
+
+    The arrow geometry comes from the footprints and is not saved with the table. Tables that already
+    have the columns, or have no ``sizeL1``, are returned as they are.
+    """
+    from .thematic import arrow_columns, derive_columns
+
+    gdf = derive_columns(gdf)
+    if "sizeL1" not in gdf.columns or any(c.startswith("_arr_") for c in gdf.columns):
+        return gdf
+    try:
+        arrows = arrow_columns(gdf)
+        force_scale = arrows.attrs.get("force_scale", 0.0)
+        gdf = gdf.join(arrows)
+        gdf.attrs["force_scale"] = force_scale
+    except Exception as exc:  # footprint_attributes missing or failing: maps still work without arrows
+        import warnings
+
+        warnings.warn(f"arrow geometry skipped: {exc}")
+    return gdf
+
+
 def map(gdf: gpd.GeoDataFrame | str, color_by: str | None = None, columns=None, rasters=None,
         work=None, topics="auto", aoi=None, **kw):
     """Interactive 3D map with a colour-by dropdown over the exposure attributes.
@@ -306,19 +329,11 @@ def map(gdf: gpd.GeoDataFrame | str, color_by: str | None = None, columns=None, 
         gdf = gpd.read_file(gdf)
     if rasters is None and work is not None:
         rasters = map_rasters(work, gdf, aoi=aoi)
-    from .thematic import arrow_columns, derive_columns
+    from .thematic import derive_columns
 
     gdf = derive_columns(gdf)
-    if topics == "auto" and "sizeL1" in gdf.columns and not any(c.startswith("_arr_") for c in gdf.columns):
-        try:  # arrow geometry (sizes, contact forces) is drawn from the footprints; it is not saved in the gpkg
-            arrows = arrow_columns(gdf)
-            force_scale = arrows.attrs.get("force_scale", 0.0)
-            gdf = gdf.join(arrows)
-            gdf.attrs["force_scale"] = force_scale
-        except Exception as exc:  # footprint_attributes missing or failing: maps still work without arrows
-            import warnings
-
-            warnings.warn(f"arrow geometry skipped: {exc}")
+    if topics == "auto":
+        gdf = add_arrow_columns(gdf)
     if columns not in (None, "all"):
         keep = [c for c in columns if c in gdf.columns]
         keep += [c for c in gdf.columns if c.startswith("_arr_")]

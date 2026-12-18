@@ -3,6 +3,8 @@ window.COLUMN_DATA = {
   "Footprints",
   "Height",
   "Year",
+  "Structural system",
+  "Quality",
   "Roof",
   "Shape",
   "Position",
@@ -813,6 +815,695 @@ window.COLUMN_DATA = {
    ]
   },
   {
+   "name": "structuralSystem",
+   "pattern": null,
+   "group": "Structural system",
+   "dtype": "string",
+   "unit": "",
+   "range": "",
+   "description": "Broad category of the building: the group of `structuralSystemDetail`. This is the simple column. The specific code is in `structuralSystemDetail`.",
+   "values": [
+    {
+     "value": "RC",
+     "meaning": "Reinforced concrete. Default member CR."
+    },
+    {
+     "value": "S",
+     "meaning": "Steel. Default member S_LFM."
+    },
+    {
+     "value": "W",
+     "meaning": "Wood. Default member W."
+    },
+    {
+     "value": "MUR",
+     "meaning": "Unreinforced masonry. Default member MUR."
+    },
+    {
+     "value": "MRC",
+     "meaning": "Reinforced and confined masonry. Default member MR."
+    },
+    {
+     "value": "E",
+     "meaning": "Earth. Default member ADO."
+    },
+    {
+     "value": "I",
+     "meaning": "Informal. Default member I."
+    }
+   ],
+   "produced_by": "exposure_database.run_structural_system",
+   "also_produced_by": [],
+   "derived_from": [
+    "structuralSystemDetail"
+   ],
+   "legacy_names": [],
+   "notes": "There is no group column. Unreinforced masonry (`MUR`) is never grouped with reinforced or confined masonry (`MRC`). The coarse class `M` maps to `MRC` with a warning. Use `exposure_database.structural_systems.aggregate_distribution` for the distribution at group level. An input column with this name is ignored. A warning is logged if it holds specific codes.",
+   "example": "MRC",
+   "members": []
+  },
+  {
+   "name": "structuralSystemDetail",
+   "pattern": null,
+   "group": "Structural system",
+   "dtype": "string",
+   "unit": "",
+   "range": "",
+   "description": "Specific structural system of the building, the single most likely class: the first valid value of your survey, then the cadaster, then the ml prediction. Empty if none is valid.",
+   "values": [
+    {
+     "value": "CR",
+     "meaning": "Reinforced concrete. Cast in place reinforced concrete moment frame."
+    },
+    {
+     "value": "CR_LWAL",
+     "meaning": "RC wall. Reinforced concrete structural wall."
+    },
+    {
+     "value": "CR_LDUAL",
+     "meaning": "RC dual. Reinforced concrete dual frame and wall."
+    },
+    {
+     "value": "CR_LFINF",
+     "meaning": "RC infilled frame. Reinforced concrete frame with infill."
+    },
+    {
+     "value": "S_LFM",
+     "meaning": "Steel moment frame. Hot rolled steel moment frame. Also the class of steel buildings of unspecified system, portal frames and cold formed light steel."
+    },
+    {
+     "value": "S_LFBR",
+     "meaning": "Steel braced frame. Steel braced frame."
+    },
+    {
+     "value": "SRC",
+     "meaning": "Composite steel and concrete. Concrete composite with a steel section."
+    },
+    {
+     "value": "W",
+     "meaning": "Wood. Wood buildings of any kind, such as light frame, heavy timber, bamboo or wattle and daub."
+    },
+    {
+     "value": "MUR",
+     "meaning": "Unreinforced masonry. Masonry bearing walls without reinforcement, brick, block or stone."
+    },
+    {
+     "value": "MCF",
+     "meaning": "Confined masonry. Masonry walls confined by concrete tie columns and beams."
+    },
+    {
+     "value": "MR",
+     "meaning": "Reinforced masonry. Masonry walls with embedded reinforcement."
+    },
+    {
+     "value": "M",
+     "meaning": "Masonry, coarse. Masonry of unknown reinforcement. Avoid it. Use MCF, MR or MUR when known."
+    },
+    {
+     "value": "ADO",
+     "meaning": "Adobe. Sun dried earth blocks in bearing walls."
+    },
+    {
+     "value": "EU",
+     "meaning": "Earth, other. Earth construction that is not adobe blocks, such as rammed earth, cob or reinforced earth."
+    },
+    {
+     "value": "I",
+     "meaning": "Informal building. Informal building, self built without engineering. Package extension."
+    }
+   ],
+   "produced_by": "exposure_database.run_structural_system",
+   "also_produced_by": [],
+   "derived_from": [
+    "survey_structuralSystem",
+    "cadaster_structuralSystem",
+    "ml_structuralSystem"
+   ],
+   "legacy_names": [],
+   "notes": "Codes come from the fixed list in `exposure_database.structural_systems` (GEM taxonomy based). `M` is a coarse class. A specific class is better. A group code is also accepted when only the group is known. Unknown input values are logged and treated as missing, and the row falls back to the next source. The source is in `structuralSystemSource`. A survey comes first because it is checked in the field. Before this version this column was called `structuralSystem`.",
+   "example": "MCF",
+   "members": []
+  },
+  {
+   "name": "structuralSystemSource",
+   "pattern": null,
+   "group": "Structural system",
+   "dtype": "string",
+   "unit": "",
+   "range": "",
+   "description": "NAME of the source that gave `structuralSystemDetail`.",
+   "values": [
+    {
+     "value": "cadaster",
+     "meaning": "the cadaster column"
+    },
+    {
+     "value": "user_survey",
+     "meaning": "your survey column"
+    },
+    {
+     "value": "ml",
+     "meaning": "the ml prediction"
+    },
+    {
+     "value": "none",
+     "meaning": "no valid value"
+    }
+   ],
+   "produced_by": "exposure_database.run_structural_system",
+   "also_produced_by": [],
+   "derived_from": [
+    "structuralSystemDetail"
+   ],
+   "legacy_names": [],
+   "notes": "",
+   "example": "cadaster",
+   "members": []
+  },
+  {
+   "name": "cadaster_structuralSystem",
+   "pattern": null,
+   "group": "Structural system",
+   "dtype": "string",
+   "unit": "",
+   "range": "",
+   "description": "Structural system given by the cadaster. It must already be in the GEM format of the fixed list.",
+   "values": [
+    {
+     "value": "CR",
+     "meaning": "Reinforced concrete. Cast in place reinforced concrete moment frame."
+    },
+    {
+     "value": "CR_LWAL",
+     "meaning": "RC wall. Reinforced concrete structural wall."
+    },
+    {
+     "value": "CR_LDUAL",
+     "meaning": "RC dual. Reinforced concrete dual frame and wall."
+    },
+    {
+     "value": "CR_LFINF",
+     "meaning": "RC infilled frame. Reinforced concrete frame with infill."
+    },
+    {
+     "value": "S_LFM",
+     "meaning": "Steel moment frame. Hot rolled steel moment frame. Also the class of steel buildings of unspecified system, portal frames and cold formed light steel."
+    },
+    {
+     "value": "S_LFBR",
+     "meaning": "Steel braced frame. Steel braced frame."
+    },
+    {
+     "value": "SRC",
+     "meaning": "Composite steel and concrete. Concrete composite with a steel section."
+    },
+    {
+     "value": "W",
+     "meaning": "Wood. Wood buildings of any kind, such as light frame, heavy timber, bamboo or wattle and daub."
+    },
+    {
+     "value": "MUR",
+     "meaning": "Unreinforced masonry. Masonry bearing walls without reinforcement, brick, block or stone."
+    },
+    {
+     "value": "MCF",
+     "meaning": "Confined masonry. Masonry walls confined by concrete tie columns and beams."
+    },
+    {
+     "value": "MR",
+     "meaning": "Reinforced masonry. Masonry walls with embedded reinforcement."
+    },
+    {
+     "value": "M",
+     "meaning": "Masonry, coarse. Masonry of unknown reinforcement. Avoid it. Use MCF, MR or MUR when known."
+    },
+    {
+     "value": "ADO",
+     "meaning": "Adobe. Sun dried earth blocks in bearing walls."
+    },
+    {
+     "value": "EU",
+     "meaning": "Earth, other. Earth construction that is not adobe blocks, such as rammed earth, cob or reinforced earth."
+    },
+    {
+     "value": "I",
+     "meaning": "Informal building. Informal building, self built without engineering. Package extension."
+    }
+   ],
+   "produced_by": "you (input column)",
+   "also_produced_by": [
+    "exposure_database.run_structural_system (reads it, keeps it)"
+   ],
+   "derived_from": [],
+   "legacy_names": [],
+   "notes": "Case and the documented aliases are accepted. Any other value is reported and treated as missing.",
+   "example": "CR",
+   "members": []
+  },
+  {
+   "name": "survey_structuralSystem",
+   "pattern": null,
+   "group": "Structural system",
+   "dtype": "string",
+   "unit": "",
+   "range": "",
+   "description": "Structural system from your own field survey. A survey with a structural system must use this column and the fixed list.",
+   "values": [
+    {
+     "value": "CR",
+     "meaning": "Reinforced concrete. Cast in place reinforced concrete moment frame."
+    },
+    {
+     "value": "CR_LWAL",
+     "meaning": "RC wall. Reinforced concrete structural wall."
+    },
+    {
+     "value": "CR_LDUAL",
+     "meaning": "RC dual. Reinforced concrete dual frame and wall."
+    },
+    {
+     "value": "CR_LFINF",
+     "meaning": "RC infilled frame. Reinforced concrete frame with infill."
+    },
+    {
+     "value": "S_LFM",
+     "meaning": "Steel moment frame. Hot rolled steel moment frame. Also the class of steel buildings of unspecified system, portal frames and cold formed light steel."
+    },
+    {
+     "value": "S_LFBR",
+     "meaning": "Steel braced frame. Steel braced frame."
+    },
+    {
+     "value": "SRC",
+     "meaning": "Composite steel and concrete. Concrete composite with a steel section."
+    },
+    {
+     "value": "W",
+     "meaning": "Wood. Wood buildings of any kind, such as light frame, heavy timber, bamboo or wattle and daub."
+    },
+    {
+     "value": "MUR",
+     "meaning": "Unreinforced masonry. Masonry bearing walls without reinforcement, brick, block or stone."
+    },
+    {
+     "value": "MCF",
+     "meaning": "Confined masonry. Masonry walls confined by concrete tie columns and beams."
+    },
+    {
+     "value": "MR",
+     "meaning": "Reinforced masonry. Masonry walls with embedded reinforcement."
+    },
+    {
+     "value": "M",
+     "meaning": "Masonry, coarse. Masonry of unknown reinforcement. Avoid it. Use MCF, MR or MUR when known."
+    },
+    {
+     "value": "ADO",
+     "meaning": "Adobe. Sun dried earth blocks in bearing walls."
+    },
+    {
+     "value": "EU",
+     "meaning": "Earth, other. Earth construction that is not adobe blocks, such as rammed earth, cob or reinforced earth."
+    },
+    {
+     "value": "I",
+     "meaning": "Informal building. Informal building, self built without engineering. Package extension."
+    }
+   ],
+   "produced_by": "you (input column)",
+   "also_produced_by": [
+    "exposure_database.run_structural_system (reads it, keeps it)"
+   ],
+   "derived_from": [],
+   "legacy_names": [],
+   "notes": "Case and the documented aliases are accepted. Any other value is reported and treated as missing.",
+   "example": "MUR",
+   "members": []
+  },
+  {
+   "name": "ml_structuralSystem",
+   "pattern": null,
+   "group": "Structural system",
+   "dtype": "string",
+   "unit": "",
+   "range": "",
+   "description": "Structural system predicted by the ml model. Optional, lowest priority. It is the most likely class of the ml probabilities when you do not give it.",
+   "values": [
+    {
+     "value": "CR",
+     "meaning": "Reinforced concrete. Cast in place reinforced concrete moment frame."
+    },
+    {
+     "value": "CR_LWAL",
+     "meaning": "RC wall. Reinforced concrete structural wall."
+    },
+    {
+     "value": "CR_LDUAL",
+     "meaning": "RC dual. Reinforced concrete dual frame and wall."
+    },
+    {
+     "value": "CR_LFINF",
+     "meaning": "RC infilled frame. Reinforced concrete frame with infill."
+    },
+    {
+     "value": "S_LFM",
+     "meaning": "Steel moment frame. Hot rolled steel moment frame. Also the class of steel buildings of unspecified system, portal frames and cold formed light steel."
+    },
+    {
+     "value": "S_LFBR",
+     "meaning": "Steel braced frame. Steel braced frame."
+    },
+    {
+     "value": "SRC",
+     "meaning": "Composite steel and concrete. Concrete composite with a steel section."
+    },
+    {
+     "value": "W",
+     "meaning": "Wood. Wood buildings of any kind, such as light frame, heavy timber, bamboo or wattle and daub."
+    },
+    {
+     "value": "MUR",
+     "meaning": "Unreinforced masonry. Masonry bearing walls without reinforcement, brick, block or stone."
+    },
+    {
+     "value": "MCF",
+     "meaning": "Confined masonry. Masonry walls confined by concrete tie columns and beams."
+    },
+    {
+     "value": "MR",
+     "meaning": "Reinforced masonry. Masonry walls with embedded reinforcement."
+    },
+    {
+     "value": "M",
+     "meaning": "Masonry, coarse. Masonry of unknown reinforcement. Avoid it. Use MCF, MR or MUR when known."
+    },
+    {
+     "value": "ADO",
+     "meaning": "Adobe. Sun dried earth blocks in bearing walls."
+    },
+    {
+     "value": "EU",
+     "meaning": "Earth, other. Earth construction that is not adobe blocks, such as rammed earth, cob or reinforced earth."
+    },
+    {
+     "value": "I",
+     "meaning": "Informal building. Informal building, self built without engineering. Package extension."
+    }
+   ],
+   "produced_by": "exposure_database.run_structural_system (from `ml_predictions`, `ml_probabilities` or `predictor`)",
+   "also_produced_by": [],
+   "derived_from": [],
+   "legacy_names": [],
+   "notes": "The model package (ml_structural_system_models) is not imported by exposure_database. For the shipped model, `S/W` and `MUR/E/I` stay combined classes. The class is weak for these two. Use the probabilities.",
+   "example": "MCF",
+   "members": []
+  },
+  {
+   "name": "ml_structuralSystemModel",
+   "pattern": null,
+   "group": "Structural system",
+   "dtype": "string",
+   "unit": "",
+   "range": "",
+   "description": "Variant of the ml model that predicted the row. Present when the predictor gives it.",
+   "values": [
+    {
+     "value": "full",
+     "meaning": "codeQuality and the three roof values"
+    },
+    {
+     "value": "no_code_quality",
+     "meaning": "roof values, no codeQuality"
+    },
+    {
+     "value": "no_roof",
+     "meaning": "codeQuality, no roof values"
+    },
+    {
+     "value": "no_code_quality_no_roof",
+     "meaning": "neither"
+    }
+   ],
+   "produced_by": "exposure_database.run_structural_system (from the `predictor`)",
+   "also_produced_by": [],
+   "derived_from": [],
+   "legacy_names": [],
+   "notes": "The shipped model chooses the variant of each row from `codeQuality`, `rs_clayRatio`, `rs_ndbi` and `rs_spectralFlatness`. Rows with missing values fall back to a smaller variant.",
+   "example": "full",
+   "members": []
+  },
+  {
+   "name": "ml_structuralSystemPrior",
+   "pattern": null,
+   "group": "Structural system",
+   "dtype": "string",
+   "unit": "",
+   "range": "",
+   "description": "Source of the class prior the ml model used for the row. Present when the predictor is called with `priors=`.",
+   "values": [
+    {
+     "value": "none",
+     "meaning": "no prior"
+    },
+    {
+     "value": "area",
+     "meaning": "prior of the whole area"
+    },
+    {
+     "value": "estimated",
+     "meaning": "prior estimated from the data"
+    },
+    {
+     "value": "region:<name>",
+     "meaning": "prior of the named region or polygon"
+    }
+   ],
+   "produced_by": "exposure_database.run_structural_system (from the `predictor`)",
+   "also_produced_by": [],
+   "derived_from": [],
+   "legacy_names": [],
+   "notes": "",
+   "example": "region:north",
+   "members": []
+  },
+  {
+   "name": "ml_structuralSystemEntropy",
+   "pattern": null,
+   "group": "Structural system",
+   "dtype": "float",
+   "unit": "",
+   "range": "",
+   "description": "Entropy of the ml class probabilities of the row. Present when the predictor gives it.",
+   "values": [],
+   "produced_by": "exposure_database.run_structural_system (from the `predictor`)",
+   "also_produced_by": [],
+   "derived_from": [],
+   "legacy_names": [],
+   "notes": "",
+   "example": "0.9",
+   "members": []
+  },
+  {
+   "name": "ml_structuralSystemMargin",
+   "pattern": null,
+   "group": "Structural system",
+   "dtype": "float",
+   "unit": "",
+   "range": "",
+   "description": "Probability of the top class minus the second class. Present when the predictor gives it.",
+   "values": [],
+   "produced_by": "exposure_database.run_structural_system (from the `predictor`)",
+   "also_produced_by": [],
+   "derived_from": [],
+   "legacy_names": [],
+   "notes": "",
+   "example": "0.2",
+   "members": []
+  },
+  {
+   "name": "ml_structuralSystemProbabilities",
+   "pattern": null,
+   "group": "Structural system",
+   "dtype": "object",
+   "unit": "",
+   "range": "",
+   "description": "Probabilities of the ml model, one dict {code: probability} per building. Optional.",
+   "values": [],
+   "produced_by": "exposure_database.run_structural_system (from `ml_probabilities` or `predictor`)",
+   "also_produced_by": [
+    "you (input column)"
+   ],
+   "derived_from": [],
+   "legacy_names": [],
+   "notes": "Codes of the fixed list, aliases accepted, rows scaled to sum to 1. As an input you can also give one column per class named `ml_structuralSystemProbabilities_<code>`. A file stores the dict as JSON text, see `exposure_database.save`.",
+   "example": "{\"MCF\": 0.6, \"MUR\": 0.4}",
+   "members": []
+  },
+  {
+   "name": "structuralSystemDistribution",
+   "pattern": null,
+   "group": "Structural system",
+   "dtype": "object",
+   "unit": "",
+   "range": "",
+   "description": "Structural system as a probability distribution: one dict {code: probability} per building, codes from the fixed list, probabilities sum to 1. Empty (None) where there is nothing.",
+   "values": [],
+   "produced_by": "exposure_database.run_structural_system",
+   "also_produced_by": [],
+   "derived_from": [
+    "structuralSystemDetail",
+    "ml_structuralSystemProbabilities"
+   ],
+   "legacy_names": [],
+   "notes": "Where `structuralSystemDetail` comes from the survey or the cadaster, the distribution is 1.0 on that class. Where it comes from the ml model, it is the ml probabilities. A building with no ml probabilities gets None, never a guess. Combined classes (`S/W`, `MUR/E/I`, joined by `/`) are valid keys and stay one key unless `expand_combined=True`. A file stores it as JSON text, see `exposure_database.save`. Downstream packages can mix capacity curves by these probabilities.",
+   "example": "{\"MCF\": 0.6, \"MUR\": 0.4}",
+   "members": []
+  },
+  {
+   "name": "structuralSystemMemberWeights",
+   "pattern": null,
+   "group": "Structural system",
+   "dtype": "object",
+   "unit": "",
+   "range": "",
+   "description": "Member weights of the combined classes in `structuralSystemDistribution`, one dict {combined class: {member code: weight}} per building. Only for buildings with a combined class.",
+   "values": [],
+   "produced_by": "exposure_database.run_structural_system",
+   "also_produced_by": [],
+   "derived_from": [
+    "structuralSystemDistribution"
+   ],
+   "legacy_names": [],
+   "notes": "A combined class such as `S/W` or `MUR/E/I` means one of its members, unknown which. The weights say how likely each member is and sum to 1 per class. They come from the predictor (the model card default shares, or the member shares of the `priors` of the area or region) and are equal for survey and cadaster values. `seismic_vulnerability` reads this column to weight the capacity curves of the members. A file stores it as JSON text.",
+   "example": "{\"S/W\": {\"S_LFM\": 0.25, \"W\": 0.75}}",
+   "members": []
+  },
+  {
+   "name": "codeQuality",
+   "pattern": null,
+   "group": "Quality",
+   "dtype": "string",
+   "unit": "",
+   "range": "",
+   "description": "Seismic code level at the time the building was built. Ordinal, from `year` and a year table per country. Empty without a table or without a year.",
+   "values": [
+    {
+     "value": "pre-code",
+     "meaning": "built before the first listed year"
+    },
+    {
+     "value": "low-code",
+     "meaning": "first seismic code"
+    },
+    {
+     "value": "medium-code",
+     "meaning": "improved code"
+    },
+    {
+     "value": "high-code",
+     "meaning": "modern code"
+    }
+   ],
+   "produced_by": "building_year.code_quality.code_quality_column",
+   "also_produced_by": [
+    "exposure_database.run_quality"
+   ],
+   "derived_from": [
+    "year"
+   ],
+   "legacy_names": [],
+   "notes": "Defaults exist for Costa Rica, Dominican Republic and Guatemala. Give your own years with `code_years`. No years are guessed for other countries.",
+   "example": "low-code",
+   "members": []
+  },
+  {
+   "name": "constructionQuality",
+   "pattern": null,
+   "group": "Quality",
+   "dtype": "string",
+   "unit": "",
+   "range": "",
+   "description": "How well the building was built, from polygons you draw or supply, else the default `good`. Ordinal.",
+   "values": [
+    {
+     "value": "poor",
+     "meaning": "worst"
+    },
+    {
+     "value": "medium",
+     "meaning": ""
+    },
+    {
+     "value": "good",
+     "meaning": ""
+    },
+    {
+     "value": "very good",
+     "meaning": "best"
+    }
+   ],
+   "produced_by": "exposure_database.run_quality",
+   "also_produced_by": [
+    "exposure_database.quality.construction_quality"
+   ],
+   "derived_from": [
+    "geometry"
+   ],
+   "legacy_names": [],
+   "notes": "A building takes the value of the polygon that holds its centroid. Where polygons overlap the lowest quality wins. Without polygon information it gets `default_construction_quality`, `good` unless you change it. None keeps it empty. See `constructionQualitySource`.",
+   "example": "medium",
+   "members": []
+  },
+  {
+   "name": "constructionQualitySource",
+   "pattern": null,
+   "group": "Quality",
+   "dtype": "string",
+   "unit": "",
+   "range": "",
+   "description": "Where `constructionQuality` came from.",
+   "values": [
+    {
+     "value": "user",
+     "meaning": "from your polygons or your column"
+    },
+    {
+     "value": "default",
+     "meaning": "no information, the default was applied"
+    }
+   ],
+   "produced_by": "exposure_database.run_quality",
+   "also_produced_by": [],
+   "derived_from": [
+    "constructionQuality"
+   ],
+   "legacy_names": [],
+   "notes": "A default row has distribution `{good: 1.0}` (or the category you chose) when `constructionQualityDistribution` exists. Empty when `default_construction_quality` is None and no polygon covers the building.",
+   "example": "default",
+   "members": []
+  },
+  {
+   "name": "constructionQualityDistribution",
+   "pattern": null,
+   "group": "Quality",
+   "dtype": "object",
+   "unit": "",
+   "range": "",
+   "description": "Share of each construction quality category for the building, from polygons with a distribution you draw or supply. `constructionQuality` is its dominant category.",
+   "values": [],
+   "produced_by": "exposure_database.run_quality",
+   "also_produced_by": [
+    "exposure_database.quality.construction_quality_distribution"
+   ],
+   "derived_from": [
+    "geometry"
+   ],
+   "legacy_names": [],
+   "notes": "One dict per building, `{label: fraction}` over poor, medium, good and very good, summing to 1. A polygon gives fractions summing to 1 or percentages summing to 100. A polygon with a single label puts all weight on it. Where polygons overlap the one with the lowest expected quality wins. A tie of the dominant category goes to the lower quality. Only added when the polygons carry distributions. Stored as JSON text in files.",
+   "example": "{\"poor\": 0.5, \"medium\": 0.3, \"good\": 0.2, \"very good\": 0.0}",
+   "members": []
+  },
+  {
    "name": "rs_roof",
    "pattern": null,
    "group": "Roof",
@@ -887,7 +1578,7 @@ window.COLUMN_DATA = {
    "dtype": "float",
    "unit": "",
    "range": "0 or more",
-   "description": "Median over the roof pixels of the per-pixel B11 / B12 (about 1.61 and 2.19 micrometres, surface reflectance; pixels with B11 or B12 below 0.03 are ignored). About 1 for flat spectra (metal, asphalt) and above about 1.15 where the 2.2 micrometre absorption of fired clay, cement and concrete shows. The only roof index kept: a ratio of two shortwave-infrared bands does not follow paint colour, sun angle or shade, which is why brightness, NDBI, NDVI, SWIR albedo, spectral flatness and single-band reflectances were removed.",
+   "description": "Median over the roof pixels of the per-pixel B11 / B12 (about 1.61 and 2.19 micrometres, surface reflectance; pixels with B11 or B12 below 0.03 are ignored). About 1 for flat spectra (metal, asphalt) and above about 1.15 where the 2.2 micrometre absorption of fired clay, cement and concrete shows. A ratio of two shortwave-infrared bands does not follow paint colour, sun angle or shade. Clay-mineral band ratio of Sabins (1999), Ore Geology Reviews 14, 157-183.",
    "values": [],
    "produced_by": "roof_material.compute_roof_spectra",
    "also_produced_by": [
@@ -902,6 +1593,63 @@ window.COLUMN_DATA = {
    ],
    "notes": "Weaknesses: very wet roofs raise the ratio a little, and 10 to 20 m pixels mix roof and street.",
    "example": "1.2",
+   "members": []
+  },
+  {
+   "name": "rs_ndbi",
+   "pattern": null,
+   "group": "Roof",
+   "dtype": "float",
+   "unit": "",
+   "range": "-1 to 1",
+   "description": "Median over the roof pixels of the per-pixel (B11 - B08) / (B11 + B08), SWIR1 and near infrared, surface reflectance. Normalized Difference Built-up Index of Zha, Gu and Wang (2003), Int. J. Remote Sensing 24(3), 583-594. Higher for dry mineral surfaces, lower for vegetation and dark bitumen. A normalized difference does not follow a common brightness factor such as shade.",
+   "values": [],
+   "produced_by": "roof_material.compute_roof_spectra",
+   "also_produced_by": [
+    "exposure_database.roof_finish (returns it; the clustering internals only with `keep_internal=True`)"
+   ],
+   "derived_from": [
+    "B08",
+    "B11"
+   ],
+   "legacy_names": [
+    "roof_ndbi"
+   ],
+   "notes": "Weaknesses: B08 is high for any vegetation in the pixel and B11 drops with moisture, so green and wet roofs read lower.",
+   "example": "0.3",
+   "members": []
+  },
+  {
+   "name": "rs_spectralFlatness",
+   "pattern": null,
+   "group": "Roof",
+   "dtype": "float",
+   "unit": "",
+   "range": "0 or more",
+   "description": "Median over the roof pixels of the standard deviation of the 11 Sentinel-2 band reflectances divided by their mean (a coefficient of variation over the bands, not the Wiener entropy). 0 for a flat spectrum, larger for a sloped one. A common brightness factor cancels.",
+   "values": [],
+   "produced_by": "roof_material.compute_roof_spectra",
+   "also_produced_by": [
+    "exposure_database.roof_finish (returns it; the clustering internals only with `keep_internal=True`)"
+   ],
+   "derived_from": [
+    "B02",
+    "B03",
+    "B04",
+    "B05",
+    "B06",
+    "B07",
+    "B08",
+    "B8A",
+    "B09",
+    "B11",
+    "B12"
+   ],
+   "legacy_names": [
+    "roof_spectral_flatness"
+   ],
+   "notes": "Weakness: it includes the visible bands, so paint colour enters it.",
+   "example": "0.4",
    "members": []
   },
   {
@@ -3094,460 +3842,536 @@ window.COLUMN_DATA = {
    "entry": 27
   },
   {
-   "name": "rs_roof",
+   "name": "structuralSystem",
    "entry": 28
   },
   {
-   "name": "rs_roofShare",
+   "name": "structuralSystemDetail",
    "entry": 29
   },
   {
-   "name": "rs_clayRatio",
+   "name": "structuralSystemSource",
    "entry": 30
   },
   {
-   "name": "rs_roofMajorityCluster",
+   "name": "cadaster_structuralSystem",
    "entry": 31
   },
   {
-   "name": "rs_roofMajorityPixelCount",
+   "name": "survey_structuralSystem",
    "entry": 32
   },
   {
-   "name": "rs_roofSecondCluster",
+   "name": "ml_structuralSystem",
    "entry": 33
   },
   {
-   "name": "rs_roofSecondShare",
+   "name": "ml_structuralSystemModel",
    "entry": 34
   },
   {
-   "name": "rs_roofValidPixelCount",
+   "name": "ml_structuralSystemPrior",
    "entry": 35
   },
   {
-   "name": "rs_roofTotalPixelCount",
+   "name": "ml_structuralSystemEntropy",
    "entry": 36
   },
   {
-   "name": "rs_roofNodataFraction",
+   "name": "ml_structuralSystemMargin",
    "entry": 37
   },
   {
-   "name": "rs_roofClusterDistanceMean",
+   "name": "ml_structuralSystemProbabilities",
    "entry": 38
   },
   {
-   "name": "rs_roofClusterDistanceMargin",
+   "name": "structuralSystemDistribution",
    "entry": 39
   },
   {
-   "name": "rs_roofShadowDominated",
+   "name": "structuralSystemMemberWeights",
    "entry": 40
   },
   {
-   "name": "rs_roofClassificationStatus",
+   "name": "codeQuality",
    "entry": 41
   },
   {
-   "name": "rs_roofBuildingId",
+   "name": "constructionQuality",
    "entry": 42
   },
   {
-   "name": "EC8_eccentricityRatio",
+   "name": "constructionQualitySource",
    "entry": 43
   },
   {
-   "name": "compliance_EC8_eccentricityRatio",
+   "name": "constructionQualityDistribution",
    "entry": 44
   },
   {
-   "name": "EC8_radiusRatio",
+   "name": "rs_roof",
    "entry": 45
   },
   {
-   "name": "compliance_EC8_radiusRatio",
+   "name": "rs_roofShare",
    "entry": 46
   },
   {
-   "name": "EC8_compactness",
+   "name": "rs_clayRatio",
    "entry": 47
   },
   {
-   "name": "compliance_EC8_compactness",
+   "name": "rs_ndbi",
    "entry": 48
   },
   {
-   "name": "ASCE7_setbackRatio",
+   "name": "rs_spectralFlatness",
    "entry": 49
   },
   {
-   "name": "compliance_ASCE7_setbackRatio",
+   "name": "rs_roofMajorityCluster",
    "entry": 50
   },
   {
-   "name": "ASCE7_holeRatio",
+   "name": "rs_roofMajorityPixelCount",
    "entry": 51
   },
   {
-   "name": "compliance_ASCE7_holeRatio",
+   "name": "rs_roofSecondCluster",
    "entry": 52
   },
   {
-   "name": "ASCE7_parallelityAngle",
+   "name": "rs_roofSecondShare",
    "entry": 53
   },
   {
-   "name": "compliance_ASCE7_parallelityAngle",
+   "name": "rs_roofValidPixelCount",
    "entry": 54
   },
   {
-   "name": "GNDTII_beta1_mainShapeSlenderness",
+   "name": "rs_roofTotalPixelCount",
    "entry": 55
   },
   {
-   "name": "compliance_GNDTII_beta1_mainShapeSlenderness",
+   "name": "rs_roofNodataFraction",
    "entry": 56
   },
   {
-   "name": "GNDTII_beta2_setbackRatio",
+   "name": "rs_roofClusterDistanceMean",
    "entry": 57
   },
   {
-   "name": "compliance_GNDTII_beta2_setbackRatio",
+   "name": "rs_roofClusterDistanceMargin",
    "entry": 58
   },
   {
-   "name": "GNDTII_beta4_eccentricityRatio",
+   "name": "rs_roofShadowDominated",
    "entry": 59
   },
   {
-   "name": "compliance_GNDTII_beta4_eccentricityRatio",
+   "name": "rs_roofClassificationStatus",
    "entry": 60
   },
   {
-   "name": "GNDTII_beta6_setbackSlenderness",
+   "name": "rs_roofBuildingId",
    "entry": 61
   },
   {
-   "name": "compliance_GNDTII_beta6_setbackSlenderness",
+   "name": "EC8_eccentricityRatio",
    "entry": 62
   },
   {
-   "name": "CSCR2010_eccentricityRatio",
+   "name": "compliance_EC8_eccentricityRatio",
    "entry": 63
   },
   {
-   "name": "compliance_CSCR2010_eccentricityRatio",
+   "name": "EC8_radiusRatio",
    "entry": 64
   },
   {
-   "name": "NTC23_setbackRatio",
+   "name": "compliance_EC8_radiusRatio",
    "entry": 65
   },
   {
-   "name": "compliance_NTC23_setbackRatio",
+   "name": "EC8_compactness",
    "entry": 66
   },
   {
-   "name": "NTC23_holeRatio",
+   "name": "compliance_EC8_compactness",
    "entry": 67
   },
   {
-   "name": "compliance_NTC23_holeRatio",
+   "name": "ASCE7_setbackRatio",
    "entry": 68
   },
   {
-   "name": "NTC23_heightSlenderness",
+   "name": "compliance_ASCE7_setbackRatio",
    "entry": 69
   },
   {
-   "name": "compliance_NTC23_heightSlenderness",
+   "name": "ASCE7_holeRatio",
    "entry": 70
   },
   {
-   "name": "polsbyPopper",
+   "name": "compliance_ASCE7_holeRatio",
    "entry": 71
   },
   {
-   "name": "convexHullIrregularity",
+   "name": "ASCE7_parallelityAngle",
    "entry": 72
   },
   {
-   "name": "inertiaCircleRatio",
+   "name": "compliance_ASCE7_parallelityAngle",
    "entry": 73
   },
   {
-   "name": "slendernessInertia",
+   "name": "GNDTII_beta1_mainShapeSlenderness",
    "entry": 74
   },
   {
-   "name": "compliance_EC8_slendernessInertia",
+   "name": "compliance_GNDTII_beta1_mainShapeSlenderness",
    "entry": 75
   },
   {
-   "name": "slendernessBbox",
+   "name": "GNDTII_beta2_setbackRatio",
    "entry": 76
   },
   {
-   "name": "compliance_EC8_slendernessBbox",
+   "name": "compliance_GNDTII_beta2_setbackRatio",
    "entry": 77
   },
   {
-   "name": "blockPosition",
+   "name": "GNDTII_beta4_eccentricityRatio",
    "entry": 78
   },
   {
-   "name": "contactForce",
+   "name": "compliance_GNDTII_beta4_eccentricityRatio",
    "entry": 79
   },
   {
-   "name": "contactConfinementRatio",
+   "name": "GNDTII_beta6_setbackSlenderness",
    "entry": 80
   },
   {
-   "name": "contactAngularAcc",
+   "name": "compliance_GNDTII_beta6_setbackSlenderness",
    "entry": 81
   },
   {
-   "name": "contactAngle",
+   "name": "CSCR2010_eccentricityRatio",
    "entry": 82
   },
   {
-   "name": "contactHeight",
+   "name": "compliance_CSCR2010_eccentricityRatio",
    "entry": 83
   },
   {
-   "name": "bearing",
+   "name": "NTC23_setbackRatio",
    "entry": 84
   },
   {
-   "name": "contactResultant",
+   "name": "compliance_NTC23_setbackRatio",
    "entry": 85
   },
   {
-   "name": "contactResultantDir",
+   "name": "NTC23_holeRatio",
    "entry": 86
   },
   {
-   "name": "sizeL1",
+   "name": "compliance_NTC23_holeRatio",
    "entry": 87
   },
   {
-   "name": "sizeL2",
+   "name": "NTC23_heightSlenderness",
    "entry": 88
   },
   {
-   "name": "sizeA1",
+   "name": "compliance_NTC23_heightSlenderness",
    "entry": 89
   },
   {
-   "name": "sizeA2",
+   "name": "polsbyPopper",
    "entry": 90
   },
   {
-   "name": "sizeB",
+   "name": "convexHullIrregularity",
    "entry": 91
   },
   {
-   "name": "sizeC",
+   "name": "inertiaCircleRatio",
    "entry": 92
   },
   {
-   "name": "sizeSetbackRatio",
+   "name": "slendernessInertia",
    "entry": 93
   },
   {
-   "name": "sizeDir1",
+   "name": "compliance_EC8_slendernessInertia",
    "entry": 94
   },
   {
-   "name": "sizeDir2",
+   "name": "slendernessBbox",
    "entry": 95
   },
   {
-   "name": "sizeBDir",
+   "name": "compliance_EC8_slendernessBbox",
    "entry": 96
   },
   {
-   "name": "sizeCDir",
+   "name": "blockPosition",
    "entry": 97
   },
   {
-   "name": "diff_photoHeightMinusCadasterHeight",
+   "name": "contactForce",
    "entry": 98
   },
   {
-   "name": "diff_photoHeightMinusVantorHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_photoHeightMinusSurveyHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_photoHeightMinusOvertureHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_photoHeightMinusOsmHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_photoHeightMinusGbaHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_photoHeightMinusMicrosoftHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_cadasterHeightMinusVantorHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_cadasterHeightMinusSurveyHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_cadasterHeightMinusOvertureHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_cadasterHeightMinusOsmHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_cadasterHeightMinusGbaHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_cadasterHeightMinusMicrosoftHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_vantorHeightMinusSurveyHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_vantorHeightMinusOvertureHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_vantorHeightMinusOsmHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_vantorHeightMinusGbaHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_vantorHeightMinusMicrosoftHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_surveyHeightMinusOvertureHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_surveyHeightMinusOsmHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_surveyHeightMinusGbaHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_surveyHeightMinusMicrosoftHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_overtureHeightMinusOsmHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_overtureHeightMinusGbaHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_overtureHeightMinusMicrosoftHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_osmHeightMinusGbaHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_osmHeightMinusMicrosoftHeight",
-   "entry": 98
-  },
-  {
-   "name": "diff_gbaHeightMinusMicrosoftHeight",
-   "entry": 98
-  },
-  {
-   "name": "heightSourceRange",
+   "name": "contactConfinementRatio",
    "entry": 99
   },
   {
-   "name": "diff_yearCadasterMinusSurvey",
+   "name": "contactAngularAcc",
    "entry": 100
   },
   {
-   "name": "diff_yearCadasterMinusWsf",
-   "entry": 100
-  },
-  {
-   "name": "diff_yearCadasterMinusGhsl",
-   "entry": 100
-  },
-  {
-   "name": "diff_yearSurveyMinusWsf",
-   "entry": 100
-  },
-  {
-   "name": "diff_yearSurveyMinusGhsl",
-   "entry": 100
-  },
-  {
-   "name": "diff_yearWsfMinusGhsl",
-   "entry": 100
-  },
-  {
-   "name": "modificationSpanYears",
+   "name": "contactAngle",
    "entry": 101
   },
   {
-   "name": "_arr_L1",
+   "name": "contactHeight",
    "entry": 102
   },
   {
-   "name": "_arr_L2",
+   "name": "bearing",
    "entry": 103
   },
   {
-   "name": "_arr_a1",
+   "name": "contactResultant",
    "entry": 104
   },
   {
-   "name": "_arr_a2",
+   "name": "contactResultantDir",
    "entry": 105
   },
   {
-   "name": "_arr_b",
+   "name": "sizeL1",
    "entry": 106
   },
   {
-   "name": "_arr_c",
+   "name": "sizeL2",
    "entry": 107
   },
   {
-   "name": "_arr_forces",
+   "name": "sizeA1",
    "entry": 108
   },
   {
-   "name": "_arr_resultant",
+   "name": "sizeA2",
    "entry": 109
+  },
+  {
+   "name": "sizeB",
+   "entry": 110
+  },
+  {
+   "name": "sizeC",
+   "entry": 111
+  },
+  {
+   "name": "sizeSetbackRatio",
+   "entry": 112
+  },
+  {
+   "name": "sizeDir1",
+   "entry": 113
+  },
+  {
+   "name": "sizeDir2",
+   "entry": 114
+  },
+  {
+   "name": "sizeBDir",
+   "entry": 115
+  },
+  {
+   "name": "sizeCDir",
+   "entry": 116
+  },
+  {
+   "name": "diff_photoHeightMinusCadasterHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_photoHeightMinusVantorHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_photoHeightMinusSurveyHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_photoHeightMinusOvertureHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_photoHeightMinusOsmHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_photoHeightMinusGbaHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_photoHeightMinusMicrosoftHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_cadasterHeightMinusVantorHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_cadasterHeightMinusSurveyHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_cadasterHeightMinusOvertureHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_cadasterHeightMinusOsmHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_cadasterHeightMinusGbaHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_cadasterHeightMinusMicrosoftHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_vantorHeightMinusSurveyHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_vantorHeightMinusOvertureHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_vantorHeightMinusOsmHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_vantorHeightMinusGbaHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_vantorHeightMinusMicrosoftHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_surveyHeightMinusOvertureHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_surveyHeightMinusOsmHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_surveyHeightMinusGbaHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_surveyHeightMinusMicrosoftHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_overtureHeightMinusOsmHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_overtureHeightMinusGbaHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_overtureHeightMinusMicrosoftHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_osmHeightMinusGbaHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_osmHeightMinusMicrosoftHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_gbaHeightMinusMicrosoftHeight",
+   "entry": 117
+  },
+  {
+   "name": "heightSourceRange",
+   "entry": 118
+  },
+  {
+   "name": "diff_yearCadasterMinusSurvey",
+   "entry": 119
+  },
+  {
+   "name": "diff_yearCadasterMinusWsf",
+   "entry": 119
+  },
+  {
+   "name": "diff_yearCadasterMinusGhsl",
+   "entry": 119
+  },
+  {
+   "name": "diff_yearSurveyMinusWsf",
+   "entry": 119
+  },
+  {
+   "name": "diff_yearSurveyMinusGhsl",
+   "entry": 119
+  },
+  {
+   "name": "diff_yearWsfMinusGhsl",
+   "entry": 119
+  },
+  {
+   "name": "modificationSpanYears",
+   "entry": 120
+  },
+  {
+   "name": "_arr_L1",
+   "entry": 121
+  },
+  {
+   "name": "_arr_L2",
+   "entry": 122
+  },
+  {
+   "name": "_arr_a1",
+   "entry": 123
+  },
+  {
+   "name": "_arr_a2",
+   "entry": 124
+  },
+  {
+   "name": "_arr_b",
+   "entry": 125
+  },
+  {
+   "name": "_arr_c",
+   "entry": 126
+  },
+  {
+   "name": "_arr_forces",
+   "entry": 127
+  },
+  {
+   "name": "_arr_resultant",
+   "entry": 128
   }
  ]
 };

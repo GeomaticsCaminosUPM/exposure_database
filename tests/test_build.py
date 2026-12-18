@@ -161,15 +161,17 @@ def test_roof_finish_keeps_only_meaningful_columns(monkeypatch):
     res = gpd.GeoDataFrame(
         {"id": list(range(1, n + 1)), "building_id": list(range(1, n + 1)),
          "rs_roof": ["asphalt"] * (n - 1) + [None], "rs_roofShare": [0.9] * n, "rs_clayRatio": [1.2] * n, "rs_swirAlbedo": [0.2] * n,
-         "rs_ndbi": [0.1] * n, "rs_roofMajorityCluster": [1] * n, "rs_roofClusterDistanceMargin": [0.3] * n,
+         "rs_ndbi": [0.1] * n, "rs_spectralFlatness": [0.4] * n, "rs_ndvi": [0.5] * n, "rs_roofMajorityCluster": [1] * n, "rs_roofClusterDistanceMargin": [0.3] * n,
          "rs_roofValidPixelCount": [50] * n, "rs_roofClassificationStatus": ["classified"] * n},
         geometry=_fp().geometry.to_numpy(), crs=4326)
     fake = SimpleNamespace(assign_clusters=lambda *a, **k: None, finish=lambda cfg: res)
     monkeypatch.setitem(sys.modules, "roof_material", fake)
     fp = _fp()
     out = modules.roof_finish(object(), fp, {0: "dark_shadow", 1: "metalic", 2: "light_concrete", 3: "asphalt"})
-    assert set(out.columns) == {"rs_roof", "rs_roofShare", "rs_clayRatio"}
+    assert set(out.columns) == {"rs_roof", "rs_roofShare", "rs_clayRatio", "rs_ndbi", "rs_spectralFlatness"}
     assert out["rs_roofShare"].isna().sum() == 1  # no label -> no share
+    extra = modules.roof_finish(SimpleNamespace(columns="all"), fp, {0: "a", 1: "b", 2: "c", 3: "d"})
+    assert {"rs_swirAlbedo", "rs_ndvi"} <= set(extra.columns)  # asked for with columns
     kept = modules.roof_finish(object(), fp, {0: "a", 1: "b", 2: "c", 3: "d"}, keep_internal=True)
     assert {"rs_roofMajorityCluster", "rs_roofClassificationStatus"} <= set(kept.columns)
 

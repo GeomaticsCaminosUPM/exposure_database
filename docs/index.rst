@@ -25,10 +25,16 @@ footprint attributes, saved as a single GeoPackage.**
      - ``height``, ``heightSource``, ``heightColumn``, ``nFloors``, ``nFloorsSource``, ``nFloorsColumn``
    * - roof
      - `roof_material <https://github.com/GeomaticsCaminosUPM/roof_material>`_
-     - ``rs_roof`` (dark_shadow, metalic, light_concrete, asphalt), ``rs_roofShare``, ``rs_clayRatio``
+     - ``rs_roof`` (dark_shadow, metalic, light_concrete, asphalt), ``rs_roofShare``, ``rs_clayRatio``, ``rs_ndbi``, ``rs_spectralFlatness``
    * - year
      - `building_year <https://github.com/GeomaticsCaminosUPM/building_year>`_
      - ``year``, ``yearSource``, ``rs_firstConstructionYear``, ``rs_lastModificationYear``
+   * - structural system (optional)
+     - ``exposure_database.structural_systems``
+     - ``structuralSystemDetail``, ``structuralSystem``, ``structuralSystemSource``, ``structuralSystemDistribution`` (see :doc:`structural_systems`)
+   * - quality (optional)
+     - ``building_year.code_quality`` and your polygons
+     - ``codeQuality``, ``constructionQuality``
    * - attributes
      - `footprint_attributes <https://github.com/GeomaticsCaminosUPM/footprint_attributes>`_
      - EC8, GNDTII, position, bearing, shape indices
@@ -42,6 +48,7 @@ Maps use `fancymaps <https://github.com/GeomaticsCaminosUPM/fancymaps>`_.
    installation
    concepts
    naming
+   structural_systems
    examples
    api/index
    license

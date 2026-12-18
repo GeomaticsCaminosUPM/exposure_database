@@ -41,7 +41,7 @@ def test_every_group_is_used_and_names_are_unique():
     ("diff_overtureHeightMinusGbaHeight", "Derived"), ("diff_yearCadasterMinusWsf", "Derived"),
     ("_arr_forces", "Map-only"), ("lidar_height", "Height"), ("drone_height", "Height"),
     ("geometrySource", "Footprints"), ("heightColumn", "Height"), ("nFloorsColumn", "Height"),
-    ("rs_roof", "Roof"), ("rs_roofShare", "Roof"), ("rs_clayRatio", "Roof"), ("rs_changeYear", "Year"),
+    ("rs_roof", "Roof"), ("rs_roofShare", "Roof"), ("rs_clayRatio", "Roof"), ("rs_ndbi", "Roof"), ("rs_spectralFlatness", "Roof"), ("rs_changeYear", "Year"),
     ("wsf_firstConstructionYear", "Year"), ("cadaster_firstConstructionYear", "Year"), ("polsbyPopper", "Shape"),
     ("sizeL1", "Sizes"), ("contactForce", "Position"),
 ])
@@ -82,7 +82,7 @@ def test_every_legacy_name_in_the_catalogue_resolves():
 
 def test_no_snake_case_names_in_the_catalogue():
     """The convention: camelCase words; an underscore only after a prefix."""
-    prefixes = ("rs", "survey", "cadaster", "photo", "vantor", "overture", "osm", "gba", "microsoft", "wsf", "ghsl",
+    prefixes = ("rs", "survey", "cadaster", "photo", "ml", "vantor", "overture", "osm", "gba", "microsoft", "wsf", "ghsl",
                 "EC8", "GNDTII", "ASCE7", "NTC23", "CSCR2010", "compliance", "diff", "_arr")
     for name in C.column_names():
         if name in ("id_original", "geometry", "lidar_height") or name.startswith("_arr_"):
@@ -113,7 +113,7 @@ def test_rs_year_columns_are_remote_sensing_only():
 def test_roof_internals_are_marked_roof_material_only():
     for name in ("rs_roofMajorityCluster", "rs_roofClusterDistanceMean", "rs_roofClassificationStatus", "rs_roofNodataFraction"):
         assert "roof_material package only" in C.describe(name)["notes"]
-    for name in ("rs_roof", "rs_roofShare", "rs_clayRatio"):
+    for name in ("rs_roof", "rs_roofShare", "rs_clayRatio", "rs_ndbi", "rs_spectralFlatness"):
         assert "package only" not in C.describe(name)["notes"]
 
 
