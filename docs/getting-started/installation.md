@@ -11,7 +11,7 @@ uv add git+https://github.com/GeomaticsCaminosUPM/exposure_database
 The footprints come from `pygeofeatures`, installed as a dependency.
 
 ```text
-pygeofeatures @ git+https://github.com/CityScope/pyGeoFeatures.git@more-sources-and-layers
+pygeofeatures @ git+https://github.com/CityScope/pyGeoFeatures.git
 ```
 
 | Extra | For |

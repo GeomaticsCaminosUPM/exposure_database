@@ -12,12 +12,12 @@ dependencies = [
     "geopandas>=1.0",
     "pandas>=2.0",
     "numpy>=1.26",
-    "pygeofeatures @ git+https://github.com/CityScope/pyGeoFeatures@more-sources-and-layers",
+    "pygeofeatures @ git+https://github.com/CityScope/pyGeoFeatures.git",
     "building-height @ git+https://github.com/GeomaticsCaminosUPM/building_height",
     "roof-material @ git+https://github.com/GeomaticsCaminosUPM/roof_material",
     "building-year @ git+https://github.com/GeomaticsCaminosUPM/building_year",
     "footprint-attributes @ git+https://github.com/GeomaticsCaminosUPM/footprint_attributes",
-    "fancymaps[notebook,raster] @ git+https://github.com/CityScope/fancymaps@more-sources-and-layers",
+    "fancymaps[notebook,raster] @ git+https://github.com/CityScope/fancymaps.git",
 ]
 
 [project.scripts]

@@ -81,7 +81,7 @@ def _vantor_layer(data) -> OwnLayer:
 def _official(area: gpd.GeoDataFrame) -> list[str]:
     """Official footprint sources of the country of the area; the country is asked only when one can cover it."""
     catalog = list_sources()
-    catalog = catalog[catalog["footprints"] & (catalog["source"] != "eu_overture") & catalog["countries"].astype(bool)]
+    catalog = catalog[catalog["footprints"] & catalog["countries"].astype(bool)]
     near = [(s, c) for s, c in zip(catalog["source"], catalog["countries"]) if buildings.covers(s, area)]
     if not near:
         return []
