@@ -24,7 +24,7 @@ GROUPS = ["Footprints", "Height", "Year", "Structural system", "Quality", "Roof"
 FIELDS = ["name", "pattern", "group", "dtype", "unit", "range", "description", "values", "produced_by",
           "also_produced_by", "derived_from", "legacy_names", "notes", "example", "members"]
 
-FD, BH, BY, RM, FA, ED = ("footprint_downloaders", "building_height", "building_year", "roof_material",
+FD, BH, BY, RM, FA, ED = ("exposure_database.footprints", "building_height.consolidate", "building_year", "roof_material",
                           "footprint_attributes", "exposure_database")
 
 
@@ -43,11 +43,12 @@ def diff_name(a: str, b: str, year: bool = False) -> str:
 
 
 #: Sources whose value columns exist (name used in ``<source>_height``), best first.
-HEIGHT_SOURCES = ["photo", "cadaster", "vantor", "survey", "overture", "osm", "gba", "microsoft"]
+HEIGHT_SOURCES = ["photo", "cadaster", "vantor", "survey", "overture", "osm", "gem15", "gba", "microsoft",
+                  "ghsl"]
 #: Sources that can give a floor count.
 N_FLOORS_SOURCES = ["cadaster", "survey", "overture", "osm"]
 #: Year sources compared by ``diff_year<A>Minus<B>`` (name -> column), as in ``exposure_database.thematic``.
-YEAR_SOURCES = {"cadaster": "cadaster_year", "survey": "survey_year", "wsf": "wsf_firstConstructionYear",
+YEAR_SOURCES = {"survey": "survey_year", "cadaster": "cadaster_year", "wsf": "wsf_firstConstructionYear",
                 "ghsl": "ghsl_firstConstructionYear"}
 
 SOURCE_NAME_VALUES = [
@@ -58,8 +59,10 @@ SOURCE_NAME_VALUES = [
                                        "(e.g. `lidar_height`), unless you map the prefix with `source_names=`"},
     {"value": "overture", "meaning": "Overture Maps (`overture_*`)"},
     {"value": "osm", "meaning": "OpenStreetMap (`osm_*`)"},
+    {"value": "gem15", "meaning": "GEM-15, surface minus ground at 15 m (`gem15_*`)"},
     {"value": "gba", "meaning": "Global Building Atlas (`gba_*`)"},
     {"value": "microsoft", "meaning": "Microsoft building footprints (`microsoft_*`)"},
+    {"value": "ghsl", "meaning": "GHS-BUILT-H, average height of a cell of about 100 m (`ghsl_height`), only when you ask for it"},
 ]
 
 #: Old (snake_case) name -> new name, the table of the naming convention. Families are handled by
@@ -150,14 +153,14 @@ def _footprints() -> list[dict]:
     return [
         _entry(g, name="id", dtype="string", description="Unique identifier of the building footprint. It is the key that "
                "joins the results of every step.",
-               produced_by=f"{FD}.download_footprints / load_user_footprints (exposure_database.get_footprints)",
+               produced_by=f"exposure_database.get_footprints",
                notes="Your own ids are kept as strings (`id_column=` names the column when it is not `id`; the old `id` "
                      "is then kept as `id_original`). Blank ids become `user/<row>` and repeated ids get a `_2`, `_3` "
                      "suffix. Downloaded footprints get `<source>/<number>`. Ids stay unique after merging.",
                example="overture/1204, user/7, 28001_2"),
         _entry(g, name="id_original", dtype="string", description="The `id` column of your own layer when you named a different "
                "column with `id_column=` (the chosen column becomes `id`).",
-               produced_by=f"{FD}.load_user_footprints", derived_from=["id"], example="0345101VK3704F"),
+               produced_by=f"{FD}.read_user_footprints", derived_from=["id"], example="0345101VK3704F"),
         _entry(g, name="geometrySource", dtype="string", description="Where the footprint polygon of this building comes from.",
                values=[
                    _v("cadaster", "downloaded from the cadaster"),
@@ -170,7 +173,7 @@ def _footprints() -> list[dict]:
                    _v("(your own values)", "if your layer has a `geometrySource` (or old `source`) column its values are kept, "
                                           "so a layer can mix several sources"),
                ],
-               produced_by=f"{FD}.download_footprints / load_user_footprints (schema.standardize)",
+               produced_by=f"{FD}.download_footprints / read_user_footprints",
                legacy_names=["source", "geometry_source"],
                notes="Footprints are merged without overlaps in the priority order of `sources` (default cadaster, overture, osm, "
                      "vantor, gba, microsoft); your own layer ranks above every download and, on its own, nothing is downloaded "
@@ -178,16 +181,14 @@ def _footprints() -> list[dict]:
                example="overture"),
         _entry(g, name="geometry", dtype="geometry", unit="EPSG:4326", description="Footprint polygon (EPSG:4326, no overlaps; the "
                "GeoPackage can be written in another CRS with `crs=`).",
-               produced_by=f"{FD}.download_footprints / load_user_footprints", example="POLYGON ((-79.53 8.98, ...))"),
+               produced_by=f"{FD}.download_footprints / read_user_footprints", example="POLYGON ((-79.53 8.98, ...))"),
     ]
 
 
 def _heights() -> list[dict]:
     g = "Height"
-    try:
-        from building_height.consolidate import N_FLOORS_PRIORITY, PRIORITY
-    except Exception:  # pragma: no cover - sibling package missing
-        PRIORITY, N_FLOORS_PRIORITY = [f"{s}_height" for s in HEIGHT_SOURCES], [f"{s}_nFloors" for s in N_FLOORS_SOURCES]
+    from building_height.consolidate import N_FLOORS_PRIORITY, PRIORITY
+
     prio = ", ".join(PRIORITY)
     nprio = ", ".join(N_FLOORS_PRIORITY)
     bh = f"{BH}.consolidate_heights"
@@ -197,23 +198,23 @@ def _heights() -> list[dict]:
                description="Height of the building given by one source. Every source keeps its own column so that sources "
                "can be compared; `height` is chosen among them.",
                members=[f"{s}_height" for s in HEIGHT_SOURCES],
-               produced_by=f"{FD}.download_footprints(attributes=True) (raw attribute columns of the sources; also the value columns "
+               produced_by=f"{FD}.download_footprints (raw attribute columns of the sources; also the value columns "
                            "of your own layer)",
-               also_produced_by=[f"{BH}.complete_heights (adds `gba_height` and `microsoft_height` for buildings that lack a "
+               also_produced_by=[f"{BH}.add_source_heights (adds `gem15_height`, `gba_height` and `microsoft_height` for buildings that lack a "
                                  "better height)",
                                  f"{ED}.run_height (calls {BH})"],
                legacy_names=["drone_height, pointcloud_height, lidar_height -> photo_height",
                              "catastro_height, cadastre_height, cadastral_height -> cadaster_height",
                              "field_height -> survey_height"],
-               notes="Prefixes: `photo` (photogrammetry), `cadaster`, `vantor`, `survey` (field survey), `overture`, `osm`, `gba`, "
-                     "`microsoft`. A prefix of your own (`lidar_height`) is appended after the listed ones with a warning, or ranked "
+               notes="Prefixes: `photo` (photogrammetry), `cadaster`, `vantor`, `survey` (field survey), `overture`, `osm`, `gem15`, `gba`, "
+                     "`microsoft`, `ghsl` (only with `height_sources`). A prefix of your own (`lidar_height`) goes first with a warning, or ranks "
                      "where you list it in `height_priority`. The bare names `height` and `num_floors` are ambiguous and are never "
                      f"guessed: use `column_map={{'height': 'survey_height'}}`. Default `height_priority`: {prio}.",
                example="gba_height = 11.4"),
         _entry(g, pattern="<source>_nFloors", dtype="float", unit="floors", range="1 or more (smaller values are invalid)",
                description="Count of floors given by one source.",
                members=[f"{s}_nFloors" for s in N_FLOORS_SOURCES],
-               produced_by=f"{FD}.download_footprints(attributes=True) (raw attribute columns of the sources; also the value "
+               produced_by=f"{FD}.download_footprints (raw attribute columns of the sources; also the value "
                            "columns of your own layer)",
                also_produced_by=[f"{ED}.run_height / {BH}.normalize_height_columns (renames legacy names)"],
                legacy_names=["<source>_n_floors (every prefix)", "overture_num_floors -> overture_nFloors",
@@ -224,8 +225,8 @@ def _heights() -> list[dict]:
                example="survey_nFloors = 4"),
         _entry(g, pattern="<prefix>_height (your own prefix)", dtype="float", unit="m", range="2 m or more",
                members=["lidar_height"],
-               description="A height column with a prefix of your own (for example `lidar_height`). The code never guesses its rank: "
-               "it is appended after the listed columns with one warning, or ranked where you list it in `height_priority`.",
+               description="A height column with a prefix of your own (for example `lidar_height`). It is your own data: "
+               "it goes first with one warning, or ranks where you list it in `height_priority`.",
                produced_by=f"{BH}.normalize_height_columns (reads the column of your own layer)",
                notes="`heightSource` is `user_survey` for an unknown prefix unless you map it with `source_names=`.",
                example="lidar_height = 8.7"),
@@ -234,16 +235,15 @@ def _heights() -> list[dict]:
                "there is multiplied by the floor height.",
                produced_by=bh, also_produced_by=wrap,
                derived_from=["<source>_height", "<source>_nFloors"],
-               notes="The floor height is 2.9 m, or the median `height / nFloors` of at least 50 buildings with a trusted floor "
-                     "count (cadaster, survey, Overture, OSM) and a trusted height (photo, cadaster, vantor, survey, Overture, OSM; "
-                     "never GBA or Microsoft). The value used is in `gdf.attrs['floor_height']` (with `floor_height_source` = user, "
-                     "median or default, and `floor_height_n`).",
+               notes="The floor height is the mean `height / nFloors` of the buildings with both values in a source of the same rank or better, "
+                     "when they are more than 50, else 3 m. GEM-15, GBA, Microsoft and GHS-BUILT-H are never used. The value is in "
+                     "`gdf.attrs['floor_height']` (with `floor_height_source` = user, mean or default, and `floor_height_n`).",
                example="9.6"),
         _entry(g, name="heightSource", dtype="string", description="NAME of the source that gave `height`.",
                values=SOURCE_NAME_VALUES, produced_by=bh, also_produced_by=wrap,
                derived_from=["heightColumn"],
                notes="The default map is photo->photo, cadaster->cadaster, vantor->vantor, survey->user_survey, overture->overture, "
-                     "osm->osm, gba->gba, microsoft->microsoft. A custom prefix gives `user_survey` unless you pass "
+                     "osm->osm, gem15->gem15, gba->gba, microsoft->microsoft, ghsl->ghsl. A custom prefix gives `user_survey` unless you pass "
                      "`source_names=`. The exact column is in `heightColumn`. Empty where no height is known.",
                legacy_names=["height_source (it held the column name, e.g. `gba_height`; that is now `heightColumn`)"],
                example="gba"),
@@ -287,12 +287,12 @@ def _years() -> list[dict]:
     return [
         _entry(g, name="year", dtype="float", unit="year", range="calendar year; empty if unknown",
                description="Final year of the building: the more recent of its first construction and last modification year, taken "
-               "from the best tier that has data: cadaster, then your survey, then remote sensing.",
+               "from the best tier that has data: your survey, then cadaster, then remote sensing.",
                produced_by=py, also_produced_by=[run],
                derived_from=["cadaster_year", "survey_year", "rs_firstConstructionYear", "rs_lastModificationYear"],
                notes="The tier that was used is in `yearSource`.", example="2004"),
         _entry(g, name="yearSource", dtype="string", description="Which tier of data gave `year`.",
-               values=[_v("cadaster", "the cadaster year (best)"), _v("survey", "your field-survey year"),
+               values=[_v("survey", "your field-survey year (best)"), _v("cadaster", "the cadaster year"),
                        _v("remote_sensing", "estimated from satellite data (WSF Evolution, GHSL, change detection)"),
                        _v("none", "no year is known")],
                produced_by=py, also_produced_by=[run], legacy_names=["year_source"], example="remote_sensing"),
@@ -312,23 +312,23 @@ def _years() -> list[dict]:
                notes="Only remote-sensing values: empty where a cadaster or survey year decided.", example="2004"),
         _entry(g, name="cadaster_year", dtype="float", unit="year", range="calendar year",
                description="Year of construction given by the cadaster.",
-               produced_by=f"{FD}.download_footprints(attributes=True) (value column of the footprints)",
+               produced_by=f"{FD}.download_footprints (value column of the footprints)",
                also_produced_by=[f"{ED}.run_year / {BY} (reads it, keeps it in the output)"],
                legacy_names=["catastro_year, cadastre_year, cadastral_year"], example="1975"),
         _entry(g, name="survey_year", dtype="float", unit="year", range="calendar year",
                description="Year of construction from your own field survey.",
-               produced_by=f"{FD}.load_user_footprints (value column of your own layer)",
+               produced_by=f"{FD}.read_user_footprints (value column of your own layer)",
                also_produced_by=[f"{ED}.run_year / {BY} (reads it, keeps it in the output)"], example="1990"),
         _entry(g, pattern="<source>_firstConstructionYear", dtype="float", unit="year", range="calendar year",
                description="First-construction year given by the cadaster or by your survey (takes precedence over `<source>_year`).",
                members=["cadaster_firstConstructionYear", "survey_firstConstructionYear"],
-               produced_by=f"{FD}.load_user_footprints (value column of your own layer or of the cadaster)",
+               produced_by=f"{FD}.read_user_footprints (value column of your own layer or of the cadaster)",
                also_produced_by=[f"{BY}.compose_years (reads it)"],
                legacy_names=["<source>_first_construction_year"], example="cadaster_firstConstructionYear = 1975"),
         _entry(g, pattern="<source>_lastModificationYear", dtype="float", unit="year", range="calendar year",
                description="Last-modification year given by the cadaster or by your survey.",
                members=["cadaster_lastModificationYear", "survey_lastModificationYear"],
-               produced_by=f"{FD}.load_user_footprints (value column of your own layer or of the cadaster)",
+               produced_by=f"{FD}.read_user_footprints (value column of your own layer or of the cadaster)",
                also_produced_by=[f"{BY}.compose_years (reads it)"],
                legacy_names=["<source>_last_modification_year"], example="survey_lastModificationYear = 2010"),
         _entry(g, name="wsf_firstConstructionYear", dtype="float", unit="year", range="calendar year",
@@ -694,7 +694,7 @@ def _derived() -> list[dict]:
                description="Largest minus smallest height among the available `<source>_height` columns: how much the sources disagree.",
                produced_by=dc, derived_from=["<source>_height"], legacy_names=["height_source_range"], example="4.5"),
         _entry(g, pattern="diff_year<A>Minus<B>", dtype="float", unit="years",
-               description="Difference between two year sources, `a - b`. The sources are cadaster (`cadaster_year`), survey (`survey_year`), "
+               description="Difference between two year sources, `a - b`. The sources are survey (`survey_year`), cadaster (`cadaster_year`), "
                "wsf (`wsf_firstConstructionYear`) and ghsl (`ghsl_firstConstructionYear`).",
                members=ydiffs, produced_by=dc, derived_from=list(YEAR_SOURCES.values()),
                legacy_names=["diff_year_<a>_minus_<b>"], example="diff_yearCadasterMinusWsf = 5"),
@@ -790,8 +790,7 @@ def _structural_systems() -> list[dict]:
                notes="Codes come from the fixed list in `exposure_database.structural_systems` (GEM taxonomy based). "
                "`M` is a coarse class. A specific class is better. A group code is also accepted when only the group is known. "
                "Unknown input values are logged and treated as missing, and the row falls back to the next source. "
-               "The source is in `structuralSystemSource`. A survey comes first because it is checked in the field. "
-               "Before this version this column was called `structuralSystem`.",
+               "The source is in `structuralSystemSource`. A survey comes first because it is checked in the field.",
                example="MCF"),
         _entry(g, name="structuralSystemSource", dtype="string",
                description="NAME of the source that gave `structuralSystemDetail`.",
@@ -861,7 +860,7 @@ def _structural_systems() -> list[dict]:
                notes="A combined class such as `S/W` or `MUR/E/I` means one of its members, unknown which. The weights "
                "say how likely each member is and sum to 1 per class. They come from the predictor (the model card "
                "default shares, or the member shares of the `priors` of the area or region) and are equal for survey and "
-               "cadaster values. `seismic_vulnerability` reads this column to weight the capacity curves of the members. "
+               "cadaster values. A vulnerability model can read this column to weight the capacity curves of the members. "
                "A file stores it as JSON text.",
                example='{"S/W": {"S_LFM": 0.25, "W": 0.75}}'),
     ]

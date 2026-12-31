@@ -153,6 +153,25 @@ def test_run_height_gives_source_names_and_columns():
     assert set(out["heightSource"]) == {"user_survey"}
 
 
+def test_a_surface_model_gives_the_photo_height(tmp_path):
+    import geopandas as gpd
+    import numpy as np
+    import rasterio
+    from rasterio.transform import from_origin
+    from shapely.geometry import box
+
+    from exposure_database.modules import run_height
+
+    surface = np.full((200, 200), 10.0, dtype="float32")
+    surface[80:120, 80:120] = 22.0
+    with rasterio.open(tmp_path / "dsm.tif", "w", driver="GTiff", dtype="float32", count=1, width=200, height=200, crs=32630,
+                       transform=from_origin(500000, 4500200, 1, 1), nodata=-32767) as dst:
+        dst.write(surface, 1)
+    fp = gpd.GeoDataFrame({"id": ["a"], "overture_height": [5.0]}, geometry=[box(500080, 4500080, 500120, 4500120)], crs=32630).to_crs(4326)
+    out = run_height(fp, tmp_path / "work", sources=(), dsm=tmp_path / "dsm.tif")
+    assert out["heightSource"].tolist() == ["photo"] and abs(out["height"].iloc[0] - 12.0) < 0.5
+
+
 def test_roof_finish_keeps_only_meaningful_columns(monkeypatch):
     import sys
     from types import SimpleNamespace
@@ -174,20 +193,6 @@ def test_roof_finish_keeps_only_meaningful_columns(monkeypatch):
     assert {"rs_swirAlbedo", "rs_ndvi"} <= set(extra.columns)  # asked for with columns
     kept = modules.roof_finish(object(), fp, {0: "a", 1: "b", 2: "c", 3: "d"}, keep_internal=True)
     assert {"rs_roofMajorityCluster", "rs_roofClassificationStatus"} <= set(kept.columns)
-
-
-def test_get_footprints_asks_the_downloader_for_source_attributes(monkeypatch):
-    import footprint_downloaders
-
-    seen = {}
-
-    def fake(aoi, sources=None, **kw):
-        seen.update(kw)
-        return _fp()
-
-    monkeypatch.setattr(footprint_downloaders, "download_footprints", fake)
-    ed.get_footprints(None, (-79.5, 9.0, -79.49, 9.01))
-    assert seen["attributes"] is True  # <source>_height / _nFloors reach building_height
 
 
 def test_run_attributes_adds_height_slenderness_and_sizes():

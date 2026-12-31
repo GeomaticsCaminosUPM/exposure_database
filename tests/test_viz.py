@@ -1,4 +1,5 @@
 import geopandas as gpd
+import pytest
 import shapely
 
 import exposure_database as ed
@@ -10,12 +11,24 @@ def test_map_aliases_year_and_roof():
         geometry=[shapely.box(0, 0, 1e-4, 1e-4), shapely.box(1e-3, 1e-3, 1.1e-3, 1.1e-3)],
         crs=4326,
     )
-    assert "rs_firstConstructionYear" in ed.map(g, color_by="year").html
-    assert "rs_roof" in ed.map(g, color_by="roof").html
+    assert '"color":"rs_firstConstructionYear"' in ed.map(g, color_by="year").to_html()
+    assert '"color":"rs_roof"' in ed.map(g, color_by="roof").to_html()
 
 
-def test_roof_match_map_is_centred_on_clusters(tmp_path):
-    """The cluster map must open on the clusters (fit_bounds is ignored before the map is drawn)."""
+def test_map_has_views_arrows_and_panels():
+    g = gpd.GeoDataFrame(
+        {"id": ["a", "b"], "height": [9.0, 6.0], "sizeL1": [10.0, 10.0],
+         "structuralSystemDistribution": [{"CR": 0.7, "MUR": 0.3}, None], "_arr_L1": [[0, 0, 100, 0]] * 2},
+        geometry=[shapely.box(0, 0, 1e-4, 1e-4), shapely.box(1e-4, 0, 2e-4, 1e-4)], crs=4326)
+    m = ed.map(g)
+    assert [v.name for v in m.views] == ["Overview", "Height", "Building sizes"]
+    assert [layer.name for layer in m.layers] == ["Buildings", "L1 (long side)"]
+    assert [p.name for p in m.panels] == ["controls", "column", "section"]
+    assert m.layers[0].table["structuralSystemDistribution"].iloc[0] == {"CR": 0.7, "MUR": 0.3}  # popup bars
+    assert "_arr_L1" not in m.layers[0].table
+
+
+def test_roof_match_preset_and_mapping(tmp_path):
     from types import SimpleNamespace
 
     import numpy as np
@@ -28,9 +41,7 @@ def test_roof_match_map_is_centred_on_clusters(tmp_path):
     with rasterio.open(tmp_path / "kmeans_clusters_4.tif", "w", driver="GTiff", height=40, width=40, count=1,
                        dtype="int32", crs="EPSG:4326", transform=from_origin(-79.52, 9.00, 0.0005, 0.0005)) as dst:
         dst.write(arr, 1)
-    m = modules.roof_match(SimpleNamespace(output_directory=str(tmp_path)),
-                           {0: "dark_shadow", 1: "metalic", 2: "light_concrete", 3: "asphalt"}, auto_accept=False)
-    overlays = [lyr for lyr in m.map.layers if type(lyr).__name__ == "ImageOverlay"]
-    assert len(overlays) == 1 and m.ids == [0, 1, 2, 3]
-    assert m.map.zoom >= 12
-    assert abs(m.map.center[0] - 8.99) < 0.01 and abs(m.map.center[1] + 79.51) < 0.01
+    preset = {0: "dark_shadow", 1: "metalic", 2: "light_concrete", 3: "asphalt"}
+    m = modules.roof_match(SimpleNamespace(output_directory=str(tmp_path)), preset, auto_accept=True)
+    assert m.ids == [0, 1, 2, 3] and m.mapping == preset
+    assert m.bounds == pytest.approx((-79.52, 8.98, -79.50, 9.00))

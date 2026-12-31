@@ -6,18 +6,18 @@ readme = "README.md"
 license = "EUPL-1.2"
 license-files = ["LICENSE"]
 authors = [{ name = "Miguel Ureña Pliego" }]
-requires-python = ">=3.11"
+requires-python = ">=3.11.5"
 dependencies = [
     "matplotlib>=3.7",
     "geopandas>=1.0",
     "pandas>=2.0",
     "numpy>=1.26",
-    "footprint-downloaders @ git+https://github.com/GeomaticsCaminosUPM/footprint_downloaders",
+    "pygeofeatures @ git+https://github.com/CityScope/pyGeoFeatures@more-sources-and-layers",
     "building-height @ git+https://github.com/GeomaticsCaminosUPM/building_height",
     "roof-material @ git+https://github.com/GeomaticsCaminosUPM/roof_material",
     "building-year @ git+https://github.com/GeomaticsCaminosUPM/building_year",
     "footprint-attributes @ git+https://github.com/GeomaticsCaminosUPM/footprint_attributes",
-    "fancymaps[widgets] @ git+https://github.com/GeomaticsCaminosUPM/fancymaps",
+    "fancymaps[notebook,raster] @ git+https://github.com/CityScope/fancymaps@more-sources-and-layers",
 ]
 
 [project.scripts]
@@ -25,22 +25,8 @@ exposure-database = "exposure_database.cli:main"
 
 [project.optional-dependencies]
 notebook = ["ipykernel>=6", "ipywidgets>=8"]
-docs = [
-    "ipython>=8.18.0",
-    "myst-parser>=3.0.1",
-    "nbsphinx>=0.9.8",
-    "sphinx>=7.4.7",
-    "furo>=2024.8.6",
-]
 
 [dependency-groups]
-docs = [
-    "ipython>=8.18.0",
-    "myst-parser>=3.0.1",
-    "nbsphinx>=0.9.8",
-    "sphinx>=7.4.7",
-    "furo>=2024.8.6",
-]
 dev = ["pytest>=8", "ruff>=0.5", "nbconvert", "nbformat", "ipykernel"]
 
 [build-system]

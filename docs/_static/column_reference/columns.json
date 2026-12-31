@@ -22,7 +22,7 @@
    "range": "",
    "description": "Unique identifier of the building footprint. It is the key that joins the results of every step.",
    "values": [],
-   "produced_by": "footprint_downloaders.download_footprints / load_user_footprints (exposure_database.get_footprints)",
+   "produced_by": "exposure_database.get_footprints",
    "also_produced_by": [],
    "derived_from": [],
    "legacy_names": [],
@@ -39,7 +39,7 @@
    "range": "",
    "description": "The `id` column of your own layer when you named a different column with `id_column=` (the chosen column becomes `id`).",
    "values": [],
-   "produced_by": "footprint_downloaders.load_user_footprints",
+   "produced_by": "exposure_database.footprints.read_user_footprints",
    "also_produced_by": [],
    "derived_from": [
     "id"
@@ -91,7 +91,7 @@
      "meaning": "if your layer has a `geometrySource` (or old `source`) column its values are kept, so a layer can mix several sources"
     }
    ],
-   "produced_by": "footprint_downloaders.download_footprints / load_user_footprints (schema.standardize)",
+   "produced_by": "exposure_database.footprints.download_footprints / read_user_footprints",
    "also_produced_by": [],
    "derived_from": [],
    "legacy_names": [
@@ -111,7 +111,7 @@
    "range": "",
    "description": "Footprint polygon (EPSG:4326, no overlaps; the GeoPackage can be written in another CRS with `crs=`).",
    "values": [],
-   "produced_by": "footprint_downloaders.download_footprints / load_user_footprints",
+   "produced_by": "exposure_database.footprints.download_footprints / read_user_footprints",
    "also_produced_by": [],
    "derived_from": [],
    "legacy_names": [],
@@ -128,10 +128,10 @@
    "range": "2 m or more (smaller values are invalid)",
    "description": "Height of the building given by one source. Every source keeps its own column so that sources can be compared; `height` is chosen among them.",
    "values": [],
-   "produced_by": "footprint_downloaders.download_footprints(attributes=True) (raw attribute columns of the sources; also the value columns of your own layer)",
+   "produced_by": "exposure_database.footprints.download_footprints (raw attribute columns of the sources; also the value columns of your own layer)",
    "also_produced_by": [
-    "building_height.complete_heights (adds `gba_height` and `microsoft_height` for buildings that lack a better height)",
-    "exposure_database.run_height (calls building_height)"
+    "building_height.consolidate.add_source_heights (adds `gem15_height`, `gba_height` and `microsoft_height` for buildings that lack a better height)",
+    "exposure_database.run_height (calls building_height.consolidate)"
    ],
    "derived_from": [],
    "legacy_names": [
@@ -139,7 +139,7 @@
     "catastro_height, cadastre_height, cadastral_height -> cadaster_height",
     "field_height -> survey_height"
    ],
-   "notes": "Prefixes: `photo` (photogrammetry), `cadaster`, `vantor`, `survey` (field survey), `overture`, `osm`, `gba`, `microsoft`. A prefix of your own (`lidar_height`) is appended after the listed ones with a warning, or ranked where you list it in `height_priority`. The bare names `height` and `num_floors` are ambiguous and are never guessed: use `column_map={'height': 'survey_height'}`. Default `height_priority`: photo_height, cadaster_height, vantor_height, cadaster_nFloors, survey_height, survey_nFloors, overture_height, overture_nFloors, osm_height, osm_nFloors, gba_height, microsoft_height.",
+   "notes": "Prefixes: `photo` (photogrammetry), `cadaster`, `vantor`, `survey` (field survey), `overture`, `osm`, `gem15`, `gba`, `microsoft`, `ghsl` (only with `height_sources`). A prefix of your own (`lidar_height`) goes first with a warning, or ranks where you list it in `height_priority`. The bare names `height` and `num_floors` are ambiguous and are never guessed: use `column_map={'height': 'survey_height'}`. Default `height_priority`: survey_height, survey_nFloors, cadaster_height, photo_height, cadaster_nFloors, overture_height, osm_height, overture_nFloors, osm_nFloors, vantor_height, gem15_height, gba_height, microsoft_height, ghsl_height.",
    "example": "gba_height = 11.4",
    "members": [
     "photo_height",
@@ -148,8 +148,10 @@
     "survey_height",
     "overture_height",
     "osm_height",
+    "gem15_height",
     "gba_height",
-    "microsoft_height"
+    "microsoft_height",
+    "ghsl_height"
    ]
   },
   {
@@ -161,9 +163,9 @@
    "range": "1 or more (smaller values are invalid)",
    "description": "Count of floors given by one source.",
    "values": [],
-   "produced_by": "footprint_downloaders.download_footprints(attributes=True) (raw attribute columns of the sources; also the value columns of your own layer)",
+   "produced_by": "exposure_database.footprints.download_footprints (raw attribute columns of the sources; also the value columns of your own layer)",
    "also_produced_by": [
-    "exposure_database.run_height / building_height.normalize_height_columns (renames legacy names)"
+    "exposure_database.run_height / building_height.consolidate.normalize_height_columns (renames legacy names)"
    ],
    "derived_from": [],
    "legacy_names": [
@@ -173,7 +175,7 @@
     "catastro_n_floors, cadastre_n_floors, cadastral_n_floors -> cadaster_nFloors",
     "field_n_floors -> survey_nFloors"
    ],
-   "notes": "A column listed in `n_floors_priority` is a count of floors, not metres. Default `n_floors_priority`: cadaster_nFloors, survey_nFloors, overture_nFloors, osm_nFloors.",
+   "notes": "A column listed in `n_floors_priority` is a count of floors, not metres. Default `n_floors_priority`: survey_nFloors, cadaster_nFloors, overture_nFloors, osm_nFloors.",
    "example": "survey_nFloors = 4",
    "members": [
     "cadaster_nFloors",
@@ -189,9 +191,9 @@
    "dtype": "float",
    "unit": "m",
    "range": "2 m or more",
-   "description": "A height column with a prefix of your own (for example `lidar_height`). The code never guesses its rank: it is appended after the listed columns with one warning, or ranked where you list it in `height_priority`.",
+   "description": "A height column with a prefix of your own (for example `lidar_height`). It is your own data: it goes first with one warning, or ranks where you list it in `height_priority`.",
    "values": [],
-   "produced_by": "building_height.normalize_height_columns (reads the column of your own layer)",
+   "produced_by": "building_height.consolidate.normalize_height_columns (reads the column of your own layer)",
    "also_produced_by": [],
    "derived_from": [],
    "legacy_names": [],
@@ -210,7 +212,7 @@
    "range": "2 m or more",
    "description": "Final height of the building: the first valid column of `height_priority`. A floor count that ranks there is multiplied by the floor height.",
    "values": [],
-   "produced_by": "building_height.consolidate_heights",
+   "produced_by": "building_height.consolidate.consolidate_heights",
    "also_produced_by": [
     "exposure_database.run_height (wraps it)"
    ],
@@ -219,7 +221,7 @@
     "<source>_nFloors"
    ],
    "legacy_names": [],
-   "notes": "The floor height is 2.9 m, or the median `height / nFloors` of at least 50 buildings with a trusted floor count (cadaster, survey, Overture, OSM) and a trusted height (photo, cadaster, vantor, survey, Overture, OSM; never GBA or Microsoft). The value used is in `gdf.attrs['floor_height']` (with `floor_height_source` = user, median or default, and `floor_height_n`).",
+   "notes": "The floor height is the mean `height / nFloors` of the buildings with both values in a source of the same rank or better, when they are more than 50, else 3 m. GEM-15, GBA, Microsoft and GHS-BUILT-H are never used. The value is in `gdf.attrs['floor_height']` (with `floor_height_source` = user, mean or default, and `floor_height_n`).",
    "example": "9.6",
    "members": []
   },
@@ -257,15 +259,23 @@
      "meaning": "OpenStreetMap (`osm_*`)"
     },
     {
+     "value": "gem15",
+     "meaning": "GEM-15, surface minus ground at 15 m (`gem15_*`)"
+    },
+    {
      "value": "gba",
      "meaning": "Global Building Atlas (`gba_*`)"
     },
     {
      "value": "microsoft",
      "meaning": "Microsoft building footprints (`microsoft_*`)"
+    },
+    {
+     "value": "ghsl",
+     "meaning": "GHS-BUILT-H, average height of a cell of about 100 m (`ghsl_height`), only when you ask for it"
     }
    ],
-   "produced_by": "building_height.consolidate_heights",
+   "produced_by": "building_height.consolidate.consolidate_heights",
    "also_produced_by": [
     "exposure_database.run_height (wraps it)"
    ],
@@ -275,7 +285,7 @@
    "legacy_names": [
     "height_source (it held the column name, e.g. `gba_height`; that is now `heightColumn`)"
    ],
-   "notes": "The default map is photo->photo, cadaster->cadaster, vantor->vantor, survey->user_survey, overture->overture, osm->osm, gba->gba, microsoft->microsoft. A custom prefix gives `user_survey` unless you pass `source_names=`. The exact column is in `heightColumn`. Empty where no height is known.",
+   "notes": "The default map is photo->photo, cadaster->cadaster, vantor->vantor, survey->user_survey, overture->overture, osm->osm, gem15->gem15, gba->gba, microsoft->microsoft, ghsl->ghsl. A custom prefix gives `user_survey` unless you pass `source_names=`. The exact column is in `heightColumn`. Empty where no height is known.",
    "example": "gba",
    "members": []
   },
@@ -297,7 +307,7 @@
      "meaning": "a floor-count column that ranks in `height_priority`; its value was multiplied by the floor height"
     }
    ],
-   "produced_by": "building_height.consolidate_heights",
+   "produced_by": "building_height.consolidate.consolidate_heights",
    "also_produced_by": [
     "exposure_database.run_height (wraps it)"
    ],
@@ -318,7 +328,7 @@
    "range": "1 or more",
    "description": "Final count of floors: the first valid count of `n_floors_priority`, else `round(height / floor height)` (at least 1).",
    "values": [],
-   "produced_by": "building_height.consolidate_heights",
+   "produced_by": "building_height.consolidate.consolidate_heights",
    "also_produced_by": [
     "exposure_database.run_height (wraps it)"
    ],
@@ -367,6 +377,10 @@
      "meaning": "OpenStreetMap (`osm_*`)"
     },
     {
+     "value": "gem15",
+     "meaning": "GEM-15, surface minus ground at 15 m (`gem15_*`)"
+    },
+    {
      "value": "gba",
      "meaning": "Global Building Atlas (`gba_*`)"
     },
@@ -375,11 +389,15 @@
      "meaning": "Microsoft building footprints (`microsoft_*`)"
     },
     {
+     "value": "ghsl",
+     "meaning": "GHS-BUILT-H, average height of a cell of about 100 m (`ghsl_height`), only when you ask for it"
+    },
+    {
      "value": "height",
      "meaning": "the count was not given by any source: it is `round(height / floor height)`"
     }
    ],
-   "produced_by": "building_height.consolidate_heights",
+   "produced_by": "building_height.consolidate.consolidate_heights",
    "also_produced_by": [
     "exposure_database.run_height (wraps it)"
    ],
@@ -411,7 +429,7 @@
      "meaning": "derived from `height`"
     }
    ],
-   "produced_by": "building_height.consolidate_heights",
+   "produced_by": "building_height.consolidate.consolidate_heights",
    "also_produced_by": [
     "exposure_database.run_height (wraps it)"
    ],
@@ -430,7 +448,7 @@
    "dtype": "float",
    "unit": "year",
    "range": "calendar year; empty if unknown",
-   "description": "Final year of the building: the more recent of its first construction and last modification year, taken from the best tier that has data: cadaster, then your survey, then remote sensing.",
+   "description": "Final year of the building: the more recent of its first construction and last modification year, taken from the best tier that has data: your survey, then cadaster, then remote sensing.",
    "values": [],
    "produced_by": "building_year.assign_years (compose_years)",
    "also_produced_by": [
@@ -457,12 +475,12 @@
    "description": "Which tier of data gave `year`.",
    "values": [
     {
-     "value": "cadaster",
-     "meaning": "the cadaster year (best)"
+     "value": "survey",
+     "meaning": "your field-survey year (best)"
     },
     {
-     "value": "survey",
-     "meaning": "your field-survey year"
+     "value": "cadaster",
+     "meaning": "the cadaster year"
     },
     {
      "value": "remote_sensing",
@@ -543,7 +561,7 @@
    "range": "calendar year",
    "description": "Year of construction given by the cadaster.",
    "values": [],
-   "produced_by": "footprint_downloaders.download_footprints(attributes=True) (value column of the footprints)",
+   "produced_by": "exposure_database.footprints.download_footprints (value column of the footprints)",
    "also_produced_by": [
     "exposure_database.run_year / building_year (reads it, keeps it in the output)"
    ],
@@ -564,7 +582,7 @@
    "range": "calendar year",
    "description": "Year of construction from your own field survey.",
    "values": [],
-   "produced_by": "footprint_downloaders.load_user_footprints (value column of your own layer)",
+   "produced_by": "exposure_database.footprints.read_user_footprints (value column of your own layer)",
    "also_produced_by": [
     "exposure_database.run_year / building_year (reads it, keeps it in the output)"
    ],
@@ -583,7 +601,7 @@
    "range": "calendar year",
    "description": "First-construction year given by the cadaster or by your survey (takes precedence over `<source>_year`).",
    "values": [],
-   "produced_by": "footprint_downloaders.load_user_footprints (value column of your own layer or of the cadaster)",
+   "produced_by": "exposure_database.footprints.read_user_footprints (value column of your own layer or of the cadaster)",
    "also_produced_by": [
     "building_year.compose_years (reads it)"
    ],
@@ -607,7 +625,7 @@
    "range": "calendar year",
    "description": "Last-modification year given by the cadaster or by your survey.",
    "values": [],
-   "produced_by": "footprint_downloaders.load_user_footprints (value column of your own layer or of the cadaster)",
+   "produced_by": "exposure_database.footprints.read_user_footprints (value column of your own layer or of the cadaster)",
    "also_produced_by": [
     "building_year.compose_years (reads it)"
    ],
@@ -940,7 +958,7 @@
     "ml_structuralSystem"
    ],
    "legacy_names": [],
-   "notes": "Codes come from the fixed list in `exposure_database.structural_systems` (GEM taxonomy based). `M` is a coarse class. A specific class is better. A group code is also accepted when only the group is known. Unknown input values are logged and treated as missing, and the row falls back to the next source. The source is in `structuralSystemSource`. A survey comes first because it is checked in the field. Before this version this column was called `structuralSystem`.",
+   "notes": "Codes come from the fixed list in `exposure_database.structural_systems` (GEM taxonomy based). `M` is a coarse class. A specific class is better. A group code is also accepted when only the group is known. Unknown input values are logged and treated as missing, and the row falls back to the next source. The source is in `structuralSystemSource`. A survey comes first because it is checked in the field.",
    "example": "MCF",
    "members": []
   },
@@ -1374,7 +1392,7 @@
     "structuralSystemDistribution"
    ],
    "legacy_names": [],
-   "notes": "A combined class such as `S/W` or `MUR/E/I` means one of its members, unknown which. The weights say how likely each member is and sum to 1 per class. They come from the predictor (the model card default shares, or the member shares of the `priors` of the area or region) and are equal for survey and cadaster values. `seismic_vulnerability` reads this column to weight the capacity curves of the members. A file stores it as JSON text.",
+   "notes": "A combined class such as `S/W` or `MUR/E/I` means one of its members, unknown which. The weights say how likely each member is and sum to 1 per class. They come from the predictor (the model card default shares, or the member shares of the `priors` of the area or region) and are equal for survey and cadaster values. A vulnerability model can read this column to weight the capacity curves of the members. A file stores it as JSON text.",
    "example": "{\"S/W\": {\"S_LFM\": 0.25, \"W\": 0.75}}",
    "members": []
   },
@@ -3360,29 +3378,46 @@
     "diff_photoHeightMinusSurveyHeight",
     "diff_photoHeightMinusOvertureHeight",
     "diff_photoHeightMinusOsmHeight",
+    "diff_photoHeightMinusGem15Height",
     "diff_photoHeightMinusGbaHeight",
     "diff_photoHeightMinusMicrosoftHeight",
+    "diff_photoHeightMinusGhslHeight",
     "diff_cadasterHeightMinusVantorHeight",
     "diff_cadasterHeightMinusSurveyHeight",
     "diff_cadasterHeightMinusOvertureHeight",
     "diff_cadasterHeightMinusOsmHeight",
+    "diff_cadasterHeightMinusGem15Height",
     "diff_cadasterHeightMinusGbaHeight",
     "diff_cadasterHeightMinusMicrosoftHeight",
+    "diff_cadasterHeightMinusGhslHeight",
     "diff_vantorHeightMinusSurveyHeight",
     "diff_vantorHeightMinusOvertureHeight",
     "diff_vantorHeightMinusOsmHeight",
+    "diff_vantorHeightMinusGem15Height",
     "diff_vantorHeightMinusGbaHeight",
     "diff_vantorHeightMinusMicrosoftHeight",
+    "diff_vantorHeightMinusGhslHeight",
     "diff_surveyHeightMinusOvertureHeight",
     "diff_surveyHeightMinusOsmHeight",
+    "diff_surveyHeightMinusGem15Height",
     "diff_surveyHeightMinusGbaHeight",
     "diff_surveyHeightMinusMicrosoftHeight",
+    "diff_surveyHeightMinusGhslHeight",
     "diff_overtureHeightMinusOsmHeight",
+    "diff_overtureHeightMinusGem15Height",
     "diff_overtureHeightMinusGbaHeight",
     "diff_overtureHeightMinusMicrosoftHeight",
+    "diff_overtureHeightMinusGhslHeight",
+    "diff_osmHeightMinusGem15Height",
     "diff_osmHeightMinusGbaHeight",
     "diff_osmHeightMinusMicrosoftHeight",
-    "diff_gbaHeightMinusMicrosoftHeight"
+    "diff_osmHeightMinusGhslHeight",
+    "diff_gem15HeightMinusGbaHeight",
+    "diff_gem15HeightMinusMicrosoftHeight",
+    "diff_gem15HeightMinusGhslHeight",
+    "diff_gbaHeightMinusMicrosoftHeight",
+    "diff_gbaHeightMinusGhslHeight",
+    "diff_microsoftHeightMinusGhslHeight"
    ]
   },
   {
@@ -3413,13 +3448,13 @@
    "dtype": "float",
    "unit": "years",
    "range": "",
-   "description": "Difference between two year sources, `a - b`. The sources are cadaster (`cadaster_year`), survey (`survey_year`), wsf (`wsf_firstConstructionYear`) and ghsl (`ghsl_firstConstructionYear`).",
+   "description": "Difference between two year sources, `a - b`. The sources are survey (`survey_year`), cadaster (`cadaster_year`), wsf (`wsf_firstConstructionYear`) and ghsl (`ghsl_firstConstructionYear`).",
    "values": [],
    "produced_by": "exposure_database.thematic.derive_columns (added when the map is built)",
    "also_produced_by": [],
    "derived_from": [
-    "cadaster_year",
     "survey_year",
+    "cadaster_year",
     "wsf_firstConstructionYear",
     "ghsl_firstConstructionYear"
    ],
@@ -3429,11 +3464,11 @@
    "notes": "",
    "example": "diff_yearCadasterMinusWsf = 5",
    "members": [
-    "diff_yearCadasterMinusSurvey",
-    "diff_yearCadasterMinusWsf",
-    "diff_yearCadasterMinusGhsl",
+    "diff_yearSurveyMinusCadaster",
     "diff_yearSurveyMinusWsf",
     "diff_yearSurveyMinusGhsl",
+    "diff_yearCadasterMinusWsf",
+    "diff_yearCadasterMinusGhsl",
     "diff_yearWsfMinusGhsl"
    ]
   },
@@ -3662,11 +3697,19 @@
    "entry": 4
   },
   {
+   "name": "gem15_height",
+   "entry": 4
+  },
+  {
    "name": "gba_height",
    "entry": 4
   },
   {
    "name": "microsoft_height",
+   "entry": 4
+  },
+  {
+   "name": "ghsl_height",
    "entry": 4
   },
   {
@@ -4218,11 +4261,19 @@
    "entry": 117
   },
   {
+   "name": "diff_photoHeightMinusGem15Height",
+   "entry": 117
+  },
+  {
    "name": "diff_photoHeightMinusGbaHeight",
    "entry": 117
   },
   {
    "name": "diff_photoHeightMinusMicrosoftHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_photoHeightMinusGhslHeight",
    "entry": 117
   },
   {
@@ -4242,11 +4293,19 @@
    "entry": 117
   },
   {
+   "name": "diff_cadasterHeightMinusGem15Height",
+   "entry": 117
+  },
+  {
    "name": "diff_cadasterHeightMinusGbaHeight",
    "entry": 117
   },
   {
    "name": "diff_cadasterHeightMinusMicrosoftHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_cadasterHeightMinusGhslHeight",
    "entry": 117
   },
   {
@@ -4262,11 +4321,19 @@
    "entry": 117
   },
   {
+   "name": "diff_vantorHeightMinusGem15Height",
+   "entry": 117
+  },
+  {
    "name": "diff_vantorHeightMinusGbaHeight",
    "entry": 117
   },
   {
    "name": "diff_vantorHeightMinusMicrosoftHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_vantorHeightMinusGhslHeight",
    "entry": 117
   },
   {
@@ -4278,6 +4345,10 @@
    "entry": 117
   },
   {
+   "name": "diff_surveyHeightMinusGem15Height",
+   "entry": 117
+  },
+  {
    "name": "diff_surveyHeightMinusGbaHeight",
    "entry": 117
   },
@@ -4286,7 +4357,15 @@
    "entry": 117
   },
   {
+   "name": "diff_surveyHeightMinusGhslHeight",
+   "entry": 117
+  },
+  {
    "name": "diff_overtureHeightMinusOsmHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_overtureHeightMinusGem15Height",
    "entry": 117
   },
   {
@@ -4298,6 +4377,14 @@
    "entry": 117
   },
   {
+   "name": "diff_overtureHeightMinusGhslHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_osmHeightMinusGem15Height",
+   "entry": 117
+  },
+  {
    "name": "diff_osmHeightMinusGbaHeight",
    "entry": 117
   },
@@ -4306,7 +4393,31 @@
    "entry": 117
   },
   {
+   "name": "diff_osmHeightMinusGhslHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_gem15HeightMinusGbaHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_gem15HeightMinusMicrosoftHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_gem15HeightMinusGhslHeight",
+   "entry": 117
+  },
+  {
    "name": "diff_gbaHeightMinusMicrosoftHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_gbaHeightMinusGhslHeight",
+   "entry": 117
+  },
+  {
+   "name": "diff_microsoftHeightMinusGhslHeight",
    "entry": 117
   },
   {
@@ -4314,15 +4425,7 @@
    "entry": 118
   },
   {
-   "name": "diff_yearCadasterMinusSurvey",
-   "entry": 119
-  },
-  {
-   "name": "diff_yearCadasterMinusWsf",
-   "entry": 119
-  },
-  {
-   "name": "diff_yearCadasterMinusGhsl",
+   "name": "diff_yearSurveyMinusCadaster",
    "entry": 119
   },
   {
@@ -4331,6 +4434,14 @@
   },
   {
    "name": "diff_yearSurveyMinusGhsl",
+   "entry": 119
+  },
+  {
+   "name": "diff_yearCadasterMinusWsf",
+   "entry": 119
+  },
+  {
+   "name": "diff_yearCadasterMinusGhsl",
    "entry": 119
   },
   {

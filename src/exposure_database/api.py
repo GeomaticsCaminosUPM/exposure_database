@@ -9,15 +9,7 @@ import geopandas as gpd
 import pandas as pd
 
 from . import modules
-
-
-def _aoi_geometry(aoi):
-    """Accept an ``AOISelector`` (``.aoi``), a bbox, geometry, GeoDataFrame or file."""
-    if hasattr(aoi, "aoi") and not isinstance(aoi, gpd.GeoDataFrame):
-        if aoi.aoi is None:
-            raise ValueError("The AOI has not been accepted yet (draw, load or type an AOI on the map first).")
-        return aoi.aoi
-    return aoi
+from .footprints import area_of, download_footprints, read_user_footprints
 
 
 def save(gdf: gpd.GeoDataFrame, path: str | Path, layer: str | None = None) -> Path:
@@ -64,13 +56,14 @@ def get_footprints(
         footprints: Own footprints (path or GeoDataFrame); ranked above every source.
             Height columns must use the normalized names (``photo_height``...);
             legacy names such as ``drone_height`` are renamed with a warning.
-        aoi: AOI (bbox, geometry, GeoDataFrame, file or ``AOISelector``). Required to download.
+        aoi: AOI (bbox, geometry, GeoDataFrame, file or ``fancymaps.AreaPicker``). Required to download.
         sources: Source names in priority order (default: cadaster, overture, osm,
             vantor, gba, microsoft). With ``footprints`` and no ``sources`` the
             downloads only fill gaps (see ``fill_gaps``).
         cache_dir: Download cache.
         vantor: Vantor footprints (path or GeoDataFrame) you provide yourself.
-        fill_gaps: ``"auto"``, True or False; see ``footprint_downloaders.download_footprints``.
+        fill_gaps: ``"auto"``, True or False; see :func:`exposure_database.footprints.download_footprints`.
+            A building belongs to the area when its inner point is in it.
         column_map: Rename ambiguous user columns, e.g. ``{"height": "survey_height"}``.
         id_column: Column of your layer with the building id when it is not called ``id``. Your ids are
             kept (repeats get a ``_2`` suffix, blanks ``user/<row>``).
@@ -81,24 +74,14 @@ def get_footprints(
         GeoDataFrame with a unique string ``id``, ``geometrySource``, the source value
         columns that exist and ``geometry``.
     """
-    from footprint_downloaders import download_footprints, load_user_footprints
-
     if footprints is None and aoi is None:
         raise ValueError("Provide `aoi` or `footprints`")
-    if aoi is None:  # user footprints only: nothing to download
-        gdf = load_user_footprints(footprints, column_map=column_map, id_column=id_column, user_source=user_source)
-    else:
-        gdf = download_footprints(
-            _aoi_geometry(aoi), sources, user_footprints=footprints, vantor=vantor,
-            fill_gaps=fill_gaps, user_column_map=column_map, user_id_column=id_column, user_source=user_source, attributes=True, cache_dir=cache_dir,
-        )
-    gdf = gdf.to_crs(4326)
-    if "id" not in gdf.columns:
-        gdf["id"] = [f"fp/{i}" for i in range(len(gdf))]
-    from footprint_downloaders.schema import unique_ids
-
-    gdf["id"] = unique_ids(gdf["id"]).to_numpy()  # keeps your ids, suffixes only the repeats
-    return gdf.reset_index(drop=True)
+    user = None
+    if footprints is not None:
+        user = read_user_footprints(footprints, column_map, id_column, user_source)
+    if aoi is None:  # your footprints only: nothing to download
+        return user
+    return download_footprints(area_of(aoi), sources, user, vantor, fill_gaps, cache_dir)
 
 
 def add_columns(result: gpd.GeoDataFrame, df: pd.DataFrame) -> gpd.GeoDataFrame:
@@ -125,7 +108,8 @@ def build(
     id_column: str = "id",
     user_source: str = "user_survey",
     floor_height: float | None = None,
-    height_sources=("gba", "microsoft"),
+    height_sources=("gem15", "gba", "microsoft"),
+    dsm: str | Path | None = None,
     height_priority: list[str] | None = None,
     n_floors_priority: list[str] | None = None,
     structural_system_priority: list[str] | None = None,
@@ -150,14 +134,14 @@ def build(
     """Build the exposure database, following the full workflow in order.
 
     footprints -> heights -> year -> roof -> footprint attributes -> gpkg.
-    The AOI is chosen beforehand (``fancymaps.select_aoi``). A failing step
+    The AOI is chosen beforehand (``fancymaps.AreaPicker``). A failing step
     only emits a warning; the others still run. In a notebook prefer the step
     functions (:func:`roof_prepare`, :func:`roof_match`, ...) so the roof map
     can wait for the user; ``interactive=True`` here falls back to the terminal.
 
     Args:
         aoi: AOI: bbox ``(minx, miny, maxx, maxy)`` EPSG:4326, geometry,
-            GeoDataFrame, vector file or accepted ``AOISelector``.
+            GeoDataFrame, vector file or ``fancymaps.AreaPicker``.
         footprints: Own footprints (path or GeoDataFrame), ranked first.
         out: Output GeoPackage (``None`` to skip writing). Dict columns are stored as JSON text, see :func:`save`. Work files go to
             ``<out stem>_work`` unless ``cache_dir`` is given.
@@ -177,14 +161,16 @@ def build(
             ``source`` column naming it (default ``"user_survey"``).
         source_names: ``{column_or_prefix: source name}`` for your own height columns (``{"lidar": "vantor"}``);
             an unknown prefix is ``user_survey``. ``heightSource`` / ``nFloorsSource`` hold these names.
-        height_priority: Columns that decide ``height``, best first (default: photo, cadaster, vantor,
-            cadaster counts, survey, ... gba, microsoft). A column also listed in ``n_floors_priority``
+        height_priority: Columns that decide ``height``, best first (default: survey, cadaster, photo,
+            cadaster counts, overture, osm, vantor, gem15, gba, microsoft, ghsl). A column also listed in ``n_floors_priority``
             is a floor count and is multiplied by the floor height.
-        n_floors_priority: Floor-count columns, best first (default: cadaster, survey, overture, osm).
+        n_floors_priority: Floor-count columns, best first (default: survey, cadaster, overture, osm).
         fill_gaps: Add lower-priority footprints where yours seem missing.
         column_map: Rename ambiguous user columns, e.g. ``{"height": "survey_height"}``.
-        floor_height: Metres per floor (default 2.9, or the median of cadaster/survey data when >= 50).
-        height_sources: Sources to complete missing heights (``("gba", "microsoft")``; ``()`` to skip).
+        floor_height: Metres per floor (default: the mean of the good sources with more than 50 buildings, else 3).
+        height_sources: Sources to complete missing heights (``("gem15", "gba", "microsoft")``; ``()`` to skip,
+            ``"ghsl"`` adds GHS-BUILT-H, the average of a cell of about 100 m).
+        dsm: Surface model of yours (drone or LiDAR). ``building_height`` measures ``photo_height`` on it.
         cluster_labels: ``{0: "asphalt", ...}`` roof cluster labels. If None a brightness suggestion is used.
         interactive: Ask the roof labels on the map/terminal instead of using the suggestion.
         use_cadaster_year: Use ``cadaster_year`` / registered cadaster providers for years.
@@ -234,7 +220,7 @@ def build(
         r = step("height", modules.run_height, result, work, floor_height, height_sources,
                  **{k: v for k, v in {"height_priority": height_priority,
                                       "n_floors_priority": n_floors_priority,
-                                      "source_names": source_names}.items() if v is not None},
+                                      "source_names": source_names, "dsm": dsm}.items() if v is not None},
                  **(height_kwargs or {}))
         if r is not None:
             result = r

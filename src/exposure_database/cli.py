@@ -19,7 +19,7 @@ def main(argv=None) -> None:
     p.add_argument("--no-attributes", action="store_true")
     p.add_argument("--interactive", action="store_true", help="Ask for roof cluster labels")
     p.add_argument("--vantor", help="Your own Vantor footprints file")
-    p.add_argument("--floor-height", type=float, help="Metres per floor (default 2.9 / median of real data)")
+    p.add_argument("--floor-height", type=float, help="Metres per floor (default: mean of good data, else 3)")
     p.add_argument("--cache-dir")
     a = p.parse_args(argv)
     aoi = tuple(float(v) for v in a.aoi.split(",")) if a.aoi.count(",") == 3 else a.aoi

@@ -6,8 +6,8 @@ import pandas as pd
 import pytest
 from shapely.geometry import box
 
-from exposure_database.thematic import (arrow_columns, derive_columns, force_attributes, size_attributes,
-                                        thematic_topics)
+from exposure_database.thematic import (arrow_columns, derive_columns, force_attributes, size_attributes)
+from exposure_database.map_views import arrow_layers, default_views
 
 
 def _gdf(**cols):
@@ -46,17 +46,16 @@ def test_force_direction_points_to_neighbour():
     assert f["contactResultantDir"].iloc[1] == pytest.approx(270, abs=2)  # b touches a on its west side
 
 
-def test_topics_follow_columns():
+def test_views_follow_columns():
     g = derive_columns(_gdf(geometrySource=["overture", "gba"], height=[10.0, 6.0], overture_height=[10.0, 6.0],
                             gba_height=[9.0, 6.0], blockPosition=["lateral", "lateral"],
                             contactForce=[1.0, 2.0], _arr_forces=[[0, 0, 10, 0], None], _arr_resultant=[[0, 0, 10, 0], None]))
-    names = [t.name for t in thematic_topics(g)]
-    assert names == ["Footprints", "Height", "Block position"]
-    bp = thematic_topics(g)[-1]
-    # contact forces and the resultant are two checkboxes, drawn without colour (grey level, width)
-    assert bp.view == "2d" and [a.label for a in bp.arrows] == ["Contact forces", "Resultant force"]
-    assert bp.arrows[0].gray > bp.arrows[1].gray and bp.arrows[0].width < bp.arrows[1].width
-    assert "overture_height" in thematic_topics(g)[1].attributes
+    views = default_views(g)
+    assert [v.name for v in views] == ["Footprints", "Height", "Block position"]
+    assert views[-1].three_d is False and views[-1].arrows == ["Contact forces", "Resultant force"]
+    forces, resultant = arrow_layers(g)
+    assert forces.gray > resultant.gray and forces.width < resultant.width
+    assert "overture_height" in views[1].popup
 
 
 def test_arrow_columns_scale_and_placement():

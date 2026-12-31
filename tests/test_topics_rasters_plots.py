@@ -13,7 +13,7 @@ from PIL import Image
 from rasterio.transform import from_origin
 from shapely.geometry import box
 
-from exposure_database.thematic import NEUTRAL_GRAY, thematic_rasters, thematic_topics
+from exposure_database.map_views import arrow_layers, default_views, map_rasters
 from exposure_database.viz import GRADE_COLORS, norm_limits, plot_summary
 
 
@@ -26,38 +26,36 @@ def _layers(*names):
     return [SimpleNamespace(name=n) for n in names]
 
 
-def test_building_sizes_are_gray_with_the_requested_arrow_styles():
+def test_building_sizes_view_shows_the_arrows_with_their_styles():
     g = _gdf(sizeL1=[10.0, 10.0], sizeL2=[10.0, 10.0], height=[3.0, 3.0],
              **{f"_arr_{k}": [[0, 0, 10, 0]] * 2 for k in ("L1", "L2", "a1", "a2", "b", "c")})
-    topic = {t.name: t for t in thematic_topics(g)}["Building sizes"]
-    assert topic.fixed_color == NEUTRAL_GRAY and topic.default_rasters == []
-    by = {a.segments: a for a in topic.arrows}
-    # L1 and L2: same pattern (solid), same thickness, arrow heads; a1/a2 solid thin ticks; b/c dotted like a
-    assert by["_arr_L1"].style == by["_arr_L2"].style == "arrow"
-    assert by["_arr_L1"].width == by["_arr_L2"].width and by["_arr_L1"].dash == by["_arr_L2"].dash
-    assert by["_arr_a1"].style == by["_arr_a2"].style == "dimension" and not by["_arr_a1"].dash
-    assert by["_arr_b"].style == by["_arr_c"].style == "dimension" and by["_arr_b"].dash and by["_arr_c"].dash
-    assert by["_arr_b"].width == by["_arr_a1"].width < by["_arr_L1"].width
-    assert all(a.gray == 0.0 for a in topic.arrows)  # arrows are never coloured
+    view = {v.name: v for v in default_views(g)}["Building sizes"]
+    assert view.three_d is False and view.rasters == []
+    by = {a.name: a for a in arrow_layers(g)}
+    assert view.arrows == list(by)
+    l1, l2 = by["L1 (long side)"], by["L2 (short side)"]
+    a1, b = by["a1 (main shape)"], by["b (setback)"]
+    assert l1.style == l2.style == "arrow" and l1.width == l2.width and l1.dash == l2.dash
+    assert a1.style == b.style == "dimension" and not a1.dash and b.dash
+    assert b.width == a1.width < l1.width
+    assert all(a.gray == 0.0 for a in by.values())  # arrows are never coloured
 
 
-def test_topics_set_default_rasters_for_layers_that_exist():
+def test_views_show_the_rasters_that_exist():
     g = _gdf(height=[5.0, 6.0], rs_roof=["asphalt", "metalic"], year=[1990.0, 2000.0], yearSource=["cadaster"] * 2)
-    layers = _layers("DTM hillshade (FABDEM, 30 m)", "DTM elevation (FABDEM, 30 m)", "Roof class raster (4 m, whole AOI)",
+    layers = _layers("DTM elevation (FABDEM, 30 m)", "Roof class raster (4 m, whole AOI)",
                      "Clay ratio (rs_clayRatio, 20 m)", "Year (latest of construction and modification, 30 m)")
-    t = {x.name: x for x in thematic_topics(g, layers)}
-    assert t["Height"].default_rasters == ["DTM elevation"]
-    assert t["Roof"].default_rasters == ["Roof class"]
+    v = {x.name: x for x in default_views(g, layers)}
+    assert v["Height"].rasters == ["DTM elevation (FABDEM, 30 m)"]
+    assert v["Roof"].rasters == ["Roof class raster (4 m, whole AOI)"]
+    assert v["Year"].rasters == ["Year (latest of construction and modification, 30 m)"]
     ms = _layers("Multispectral image (Sentinel-2, true colour, 10 m)", "Roof class raster (4 m, whole AOI)")
-    assert {x.name: x for x in thematic_topics(g, ms)}["Roof"].default_rasters == ["Multispectral image (Sentinel-2, true colour"]
-    assert {x.name: x for x in thematic_topics(g, ms)}["Roof"].basemap is None
-    assert t["Year"].default_rasters == ["Year (latest"]
-    # without the layers nothing is promised
-    t = {x.name: x for x in thematic_topics(g, [])}
-    assert t["Height"].default_rasters == [] and t["Roof"].default_rasters == [] and t["Year"].default_rasters == []
+    assert {x.name: x for x in default_views(g, ms)}["Roof"].rasters == [ms[0].name]
+    v = {x.name: x for x in default_views(g, [])}
+    assert v["Height"].rasters == v["Roof"].rasters == v["Year"].rasters == []
 
 
-def test_thematic_rasters_use_whole_area_files_and_keep_nan_transparent(tmp_path, monkeypatch):
+def test_map_rasters_use_whole_area_files_and_keep_nan_transparent(tmp_path, monkeypatch):
     from exposure_database import viz
 
     monkeypatch.setattr(viz, "_dtm", lambda bounds, work: (None, None))
@@ -67,15 +65,15 @@ def test_thematic_rasters_use_whole_area_files_and_keep_nan_transparent(tmp_path
     kw = dict(driver="GTiff", height=10, width=10, count=1, crs="EPSG:4326", transform=tr)
     with rasterio.open(roof / "roof_material_classes_full_extent.tif", "w", dtype="int16", nodata=-1, **kw) as d:
         d.write(np.full((10, 10), 2, "int16"), 1)
-    idx = np.full((10, 10), 0.3, "float32")
+    idx = np.linspace(0.2, 0.4, 100, dtype="float32").reshape(10, 10)
     idx[:3, :3] = np.nan  # outside the valid imagery
     with rasterio.open(roof / "rs_clayRatio.tif", "w", dtype="float32", nodata=float("nan"), **kw) as d:
         d.write(idx, 1)
-    layers = thematic_rasters(tmp_path, _gdf(height=[5.0, 6.0]))
+    layers = map_rasters(tmp_path, _gdf(height=[5.0, 6.0]))
     names = [la.name for la in layers]
     assert "Roof class raster (4 m, whole AOI)" in names and any(n.startswith("Clay ratio") for n in names)
     swir = next(la for la in layers if la.name.startswith("Clay ratio"))
-    rgba = np.asarray(Image.open(io.BytesIO(base64.b64decode(swir.to_js()["url"].split(",")[1]))))
+    rgba = np.asarray(Image.open(io.BytesIO(base64.b64decode(swir.spec()["url"].split(",")[1]))))
     assert rgba[..., 3].min() == 0 and rgba[..., 3].max() == 255  # NaN pixels transparent, the rest opaque
 
 

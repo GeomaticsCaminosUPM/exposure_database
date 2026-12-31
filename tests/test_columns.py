@@ -82,7 +82,7 @@ def test_every_legacy_name_in_the_catalogue_resolves():
 
 def test_no_snake_case_names_in_the_catalogue():
     """The convention: camelCase words; an underscore only after a prefix."""
-    prefixes = ("rs", "survey", "cadaster", "photo", "ml", "vantor", "overture", "osm", "gba", "microsoft", "wsf", "ghsl",
+    prefixes = ("rs", "survey", "cadaster", "photo", "ml", "vantor", "overture", "osm", "gem15", "gba", "microsoft", "wsf", "ghsl",
                 "EC8", "GNDTII", "ASCE7", "NTC23", "CSCR2010", "compliance", "diff", "_arr")
     for name in C.column_names():
         if name in ("id_original", "geometry", "lidar_height") or name.startswith("_arr_"):
@@ -136,7 +136,7 @@ def test_pipeline_columns_resolve():
 
 def test_documented_columns_resolve():
     """Every column named in the naming page and the README is in the catalogue (names are camelCase or prefixed)."""
-    text = (ROOT / "docs" / "naming.rst").read_text() + (ROOT / "README.md").read_text()
+    text = (ROOT / "docs" / "guide" / "naming.md").read_text() + (ROOT / "README.md").read_text()
     in_old_names = text.split("Old names\n---------")[-1].split("Files and folders")[0] if "Old names" in text else ""
     text = text.replace(in_old_names, "")
     pat = re.compile(r"(survey|cadaster|photo|vantor|overture|osm|gba|microsoft)_(height|nFloors|year)|rs_[A-Za-z0-9]+|"

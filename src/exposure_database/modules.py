@@ -22,7 +22,7 @@ ROOF_LABELS = ["dark_shadow", "metalic", "light_concrete", "asphalt"]
 
 
 #: Logger prefixes of the sibling packages; quietened to WARNING inside the step functions.
-_NOISY = ("building_year", "building_height", "roof_material", "footprint_downloaders", "footprint_attributes")
+_NOISY = ("building_year", "building_height", "roof_material", "pygeofeatures", "footprint_attributes")
 #: Set to True (or call :func:`set_verbose`) to see every INFO message of the pipelines.
 VERBOSE = False
 
@@ -87,46 +87,41 @@ def _align(result: pd.DataFrame, base: gpd.GeoDataFrame) -> pd.DataFrame:
 
 
 @_quiet
-def run_height(fp: gpd.GeoDataFrame, cache: Path, floor_height=None, sources=("gba", "microsoft"),
-               height_priority=None, n_floors_priority=None, good_heights=None, good_n_floors=None, source_names=None):
-    """Heights: normalize names, complete from GBA/Microsoft, consolidate.
+def run_height(fp: gpd.GeoDataFrame, cache: Path, floor_height=None, sources=("gem15", "gba", "microsoft"),
+               height_priority=None, n_floors_priority=None, source_names=None, dsm=None, ground_method="cloth"):
+    """Heights, with :func:`building_height.assign_heights`.
 
     Column names are ``<source>_height`` (metres) and ``<source>_nFloors`` (floors), with ``survey_`` for
     field surveys and ``cadaster_`` for the cadaster. ``height_priority`` and ``n_floors_priority`` (best
     first) replace the defaults; a column in ``n_floors_priority`` is a floor count (multiplied by the
     floor height when it ranks in ``height_priority``), the others are heights in metres.
-    ``good_heights`` / ``good_n_floors`` name the reliable columns for the floor-height statistics.
     ``heightSource`` / ``nFloorsSource`` are source names (``photo``, ``cadaster``, ``vantor``, ``user_survey``,
-    ``overture``, ``osm``, ``gba``, ``microsoft``); a column with an unknown prefix is ``user_survey`` unless
+    ``overture``, ``osm``, ``gem15``, ``gba``, ``microsoft``); a column with an unknown prefix is ``user_survey`` unless
     ``source_names={column_or_prefix: name}`` says otherwise.
 
-    Returns ``fp`` plus ``gba_height``/``microsoft_height`` (when looked up),
+    ``dsm`` is a surface model of yours (drone or LiDAR, a raster). ``building_height`` takes the ground from it with
+    ``ground_method`` and measures ``photo_height``. A ``photo_height`` already in ``fp`` is kept.
+
+    Returns ``fp`` plus ``gem15_height``/``gba_height``/``microsoft_height`` (when looked up),
     ``height``, ``heightSource``, ``heightColumn``, ``nFloors``, ``nFloorsSource`` and ``nFloorsColumn``.
     """
-    from building_height import complete_heights, consolidate_heights, normalize_height_columns
+    from building_height import assign_heights
 
-    g = normalize_height_columns(fp, columns=[*(height_priority or []), *(n_floors_priority or [])])
-    if sources:
-        g = complete_heights(g, cache_dir=cache / "height", sources=tuple(sources),
-                             height_priority=height_priority, n_floors_priority=n_floors_priority)
-    out = consolidate_heights(g, floor_height=floor_height, height_priority=height_priority,
-                              n_floors_priority=n_floors_priority, good_heights=good_heights,
-                              good_n_floors=good_n_floors,
-                              **({"source_names": source_names} if source_names else {}))
+    out = assign_heights(fp, cache / "height", dsm=dsm, ground_method=ground_method, sources=tuple(sources or ()),
+                         floor_height=floor_height, height_priority=height_priority,
+                         n_floors_priority=n_floors_priority, source_names=source_names)
     print(floor_height_note(out), flush=True)
     return out
 
 
 def floor_height_note(gdf) -> str:
-    """One line saying which floor height was used and why (user value, data median or default)."""
+    """One line saying which floor height was used and why (user value, mean of the data or default)."""
     fh, src, n = gdf.attrs.get("floor_height"), gdf.attrs.get("floor_height_source"), gdf.attrs.get("floor_height_n", 0)
     if fh is None:
         return "Floor height: not available"
     why = {"user": "given by you",
-           "median": f"median height per floor of {n} buildings with a trusted floor count and a trusted height "
-                     "(cadaster, survey, Overture or OSM counts)",
-           "default": f"default: only {n} buildings have both a trusted floor count and a trusted height; "
-                      "the median needs at least 50"}.get(src, str(src))
+           "mean": f"mean height per floor of {n} buildings with both values in good sources",
+           "default": f"default: only {n} buildings have height and floors in good sources, the mean needs more than 50"}.get(src, str(src))
     return f"Floor height used: {fh:.2f} m ({why})"
 
 
@@ -135,7 +130,7 @@ def run_year(fp: gpd.GeoDataFrame, out: Path, use_cadaster=True, config=None) ->
     """Years (building_year.assign_years): ``year`` and ``yearSource`` plus the remote-sensing ``rs_*`` years.
 
     ``rs_firstConstructionYear`` / ``rs_lastModificationYear`` hold only remote-sensing values (empty where a
-    cadaster or survey year decided); ``year`` and ``yearSource`` carry the cadaster > survey > remote sensing rule.
+    cadaster or survey year decided); ``year`` and ``yearSource`` carry the survey > cadaster > remote sensing rule.
     """
     from building_year import assign_years
 
@@ -232,8 +227,7 @@ def run_structural_system(fp: gpd.GeoDataFrame, structural_system_priority: list
     chooses the variant of every row.
 
     ``structuralSystemDetail`` and the distribution also accept group codes (``MRC``). ``structuralSystem`` is the
-    broad group of ``structuralSystemDetail`` (the 8 groups). Before this version ``structuralSystem`` held the
-    specific code and ``structuralSystemGroup`` the group. An input column ``structuralSystem`` is ignored.
+    broad group of ``structuralSystemDetail`` (the 8 groups). An input column ``structuralSystem`` is ignored.
 
     ``I`` (informal building) is accepted. It is an extension of this package and not a GEM class. It never
     combines with other codes. The shipped three city model predicts it only inside its class ``MUR/E/I``. A survey or cadaster ``I`` stays ``I`` with
@@ -507,12 +501,12 @@ def roof_prepare(fp: gpd.GeoDataFrame, out: Path, aoi=None, **kw):
     """
     import roof_material as rm
 
-    from .thematic import _union_bounds, aoi_bounds
+    from .map_views import aoi_bounds, union_bounds
 
     # roof_material needs integer ids; they are mapped back in :func:`roof_finish`
     kw.setdefault("n_classes", 4)
     rfp = gpd.GeoDataFrame({"id": range(1, len(fp) + 1)}, geometry=fp.to_crs(4326).geometry.to_numpy(), crs=4326)
-    bounds = _union_bounds(tuple(float(v) for v in rfp.total_bounds), aoi_bounds(aoi))
+    bounds = union_bounds(tuple(float(v) for v in rfp.total_bounds), aoi_bounds(aoi))
     return rm.prepare(aoi=bounds, buildings=rfp, output_dir=out / "roof", **kw)
 
 
@@ -521,6 +515,19 @@ def suggest_roof_labels(cfg) -> dict[int, str]:
     from roof_material.assign import cluster_evidence, suggest_labels
 
     return suggest_labels(cluster_evidence(cfg))
+
+
+def _lonlat_clusters(path: Path):
+    """Cluster numbers on a longitude and latitude grid (NaN outside the buildings) and its bounds."""
+    import rasterio
+    from rasterio.vrt import WarpedVRT
+    from rasterio.warp import Resampling
+
+    with rasterio.open(path) as src, WarpedVRT(src, crs="EPSG:4326", resampling=Resampling.nearest, nodata=-1) as vrt:
+        clusters = vrt.read(1).astype(float)
+        bounds = tuple(vrt.bounds)
+    clusters[clusters < 0] = float("nan")
+    return clusters, bounds
 
 
 def roof_match(cfg, cluster_labels: dict[int, str] | None = None, auto_accept: bool | None = None):
@@ -532,15 +539,15 @@ def roof_match(cfg, cluster_labels: dict[int, str] | None = None, auto_accept: b
         auto_accept: Confirm the preset immediately (default: env ``FANCYMAPS_AUTO_ACCEPT``).
 
     Returns:
-        ``fancymaps.ClassMatcher``; read ``.mapping`` after the user confirms.
+        ``fancymaps.ClassMatcher``; read ``.mapping``, which follows the dropdowns.
     """
     import fancymaps as fm
     from roof_material.assign import CLUSTER_RASTER
 
-    raster = fm.RasterLayer(str(Path(cfg.output_directory) / CLUSTER_RASTER), "roof clusters")
+    clusters, bounds = _lonlat_clusters(Path(cfg.output_directory) / CLUSTER_RASTER)
     preset = cluster_labels or suggest_roof_labels(cfg) or None
-    return fm.match_classes(raster, ROOF_LABELS, preset=preset, auto_accept=auto_accept,
-                               title="Which roof material is each cluster?", unique=True)
+    return fm.match_classes(clusters, ROOF_LABELS, preset=preset, auto_accept=auto_accept, bounds=bounds,
+                            unique=True, title="Which roof material is each cluster?")
 
 
 #: Columns of roof_material that only exist to run or audit the clustering: cluster numbers are arbitrary

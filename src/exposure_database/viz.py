@@ -1,18 +1,10 @@
-"""3D map of an exposure database (fancymaps)."""
+"""3D map of an exposure database (fancymaps) and its distribution figures."""
 
 from __future__ import annotations
 
+import json
+
 import geopandas as gpd
-
-#: Columns shown by default (keeps the embedded HTML light); others are dropped.
-MAP_COLUMNS = [
-    "id", "geometrySource", "height", "heightSource", "heightColumn", "nFloors", "nFloorsSource", "year", "yearSource",
-    "rs_firstConstructionYear", "rs_lastModificationYear", "codeQuality", "constructionQuality", "rs_roof", "blockPosition",
-    "bearing", "EC8_eccentricityRatio", "EC8_radiusRatio", "EC8_compactness", "GNDTII_beta1_mainShapeSlenderness",
-    "GNDTII_beta2_setbackRatio", "GNDTII_beta4_eccentricityRatio", "NTC23_heightSlenderness", "polsbyPopper",
-    "convexHullIrregularity",
-]  # fmt: skip
-
 
 #: ``color_by`` shorthands -> first existing column.
 ALIASES = {
@@ -256,12 +248,13 @@ def _max_pixels(path, min_pixel_m: float, cap: int = 250_000) -> int:
 
 
 def _dtm(bounds, work):
-    """Bare-earth DTM crop (FABDEM, else Copernicus GLO-30) via ``building_height.global_dem``."""
-    from building_height import global_dem
+    """Bare-earth DTM of the bounds (FABDEM, non commercial licence), else the Copernicus GLO-30 surface model."""
+    from pygeofeatures import terrain
+    from pygeofeatures.osm.areas import as_area
 
     for src in ("fabdem", "copernicus"):
         try:
-            return global_dem.download(bounds, source=src, cache_dir=work / "height" / "dem"), src
+            return terrain.load(as_area(tuple(bounds)), work / "height" / "dem", source=src, margin=0), src
         except Exception as e:  # network / coverage: try the next source
             import warnings
 
@@ -269,22 +262,8 @@ def _dtm(bounds, work):
     return None, None
 
 
-def map_rasters(work, gdf=None, min_pixel_m: float = 0.5, aoi=None):
-    """Thematic low-resolution rasters (see :func:`exposure_database.thematic.thematic_rasters`)."""
-    from .thematic import thematic_rasters
-
-    return thematic_rasters(work, gdf, min_pixel_m, aoi=aoi)
-
-
-def default_topics(gdf, rasters=None):
-    """Thematic Topic presets (see :func:`exposure_database.thematic.thematic_topics`)."""
-    from .thematic import thematic_topics
-
-    return thematic_topics(gdf, rasters)
-
-
 def add_arrow_columns(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
-    """Add the hidden ``_arr_*`` columns that the Building sizes and Block position topics draw.
+    """Add the hidden ``_arr_*`` columns that the Building sizes and Block position views draw.
 
     The arrow geometry comes from the footprints and is not saved with the table. Tables that already
     have the columns, or have no ``sizeL1``, are returned as they are.
@@ -306,41 +285,83 @@ def add_arrow_columns(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     return gdf
 
 
-def map(gdf: gpd.GeoDataFrame | str, color_by: str | None = None, columns=None, rasters=None,
-        work=None, topics="auto", aoi=None, **kw):
-    """Interactive 3D map with a colour-by dropdown over the exposure attributes.
+def _distribution(value):
+    """A distribution (dict or its stored JSON) as a dict, drawn as bars in the popup; other values unchanged."""
+    if isinstance(value, str) and value.startswith("{"):
+        try:
+            return json.loads(value)
+        except ValueError:
+            return value
+    return value
+
+
+def _rasters_below(rasters) -> str | None:
+    """Script that draws the rasters under the buildings."""
+    if not rasters:
+        return None
+    ids = json.dumps([f"fm:{r.name}" for r in rasters]).replace("</", "<\\/")
+    return f"fancymap.ready.then(()=>{ids}.forEach(id=>fancymap.map.moveLayer(id,'fm:Buildings')));"
+
+
+def map(gdf: gpd.GeoDataFrame | str, color_by: str | None = None, columns=None, rasters=None, work=None,
+        views="auto", aoi=None, title: str = "Buildings", **options):
+    """Interactive 3D map with colour-by and view dropdowns, a column chart and a vertical section.
 
     Args:
         gdf: Exposure GeoDataFrame or path to the gpkg.
         color_by: Initial attribute (default: ``height`` if present). Shorthands: ``year``, ``roof``, ``position``.
-        columns: Columns to embed (default: every column, shown behind the popup's "All columns"
-            expander; pass a list to slim the HTML).
-        rasters: Optional list of ``fancymaps.RasterLayer``.
-        work: Pipeline work folder; when given (and ``rasters`` is None) its low-resolution rasters
-            (orthophoto, settlement year, height) are added via :func:`map_rasters`.
-        topics: ``"auto"`` builds a Topic dropdown from the columns (:func:`default_topics`); pass a
-            list of ``fancymaps.Topic`` or ``None`` to disable.
-        aoi: AOI the rasters should cover (the DTM is fetched for it); default the footprint extent.
-        **kw: Passed to ``fancymaps.map_buildings``.
+        columns: Columns to embed (default: every column).
+        rasters: Optional list of ``fancymaps.Raster``.
+        work: Pipeline work folder; when given (and ``rasters`` is None) its rasters are added
+            (:func:`~exposure_database.map_views.map_rasters`).
+        views: ``"auto"`` for an overview and :func:`~exposure_database.map_views.default_views`, a list of
+            ``fancymaps.View`` (the first is shown at start) or ``None``.
+        aoi: AOI the rasters should cover; default the footprint extent.
+        title: Page title.
+        **options: Passed to ``fancymaps.Map`` (``basemap``, ``three_d``, ``terrain``...).
+
+    Returns:
+        ``fancymaps.Map``. It is shown in notebooks; write it with ``save``.
     """
     import fancymaps as fm
+    from fancymaps.panels import ColumnChart, Section
+
+    from .map_views import arrow_layers, default_views, map_rasters
+    from .styles import color_scales
+    from .thematic import derive_columns
 
     if isinstance(gdf, str):
         gdf = gpd.read_file(gdf)
     if rasters is None and work is not None:
         rasters = map_rasters(work, gdf, aoi=aoi)
-    from .thematic import derive_columns
-
     gdf = derive_columns(gdf)
-    if topics == "auto":
+    if views == "auto":
         gdf = add_arrow_columns(gdf)
     if columns not in (None, "all"):
-        keep = [c for c in columns if c in gdf.columns]
-        keep += [c for c in gdf.columns if c.startswith("_arr_")]
-        gdf = gdf[[*dict.fromkeys(["id", *keep]), "geometry"]] if "id" in gdf else gdf[[*keep, "geometry"]]
+        keep = [c for c in columns if c in gdf.columns] + [c for c in gdf.columns if c.startswith("_arr_")]
+        keep = ["id", *keep] if "id" in gdf else keep
+        gdf = gdf[[*dict.fromkeys(keep), "geometry"]]
     color_by = color_by or ("height" if "height" in gdf else None)
     if color_by is not None and color_by not in gdf.columns:
         color_by = next((c for c in ALIASES.get(color_by, []) if c in gdf.columns), color_by)
-    if isinstance(topics, str) and topics == "auto":
-        topics = default_topics(gdf, rasters)
-    return fm.map_buildings(gdf, color_by=color_by, rasters=rasters, topics=topics or None, **{"all_columns": True, **kw})
+        if color_by not in gdf.columns:
+            raise ValueError(f"no column {color_by!r} to colour by")
+    table = gdf[[c for c in gdf.columns if not str(c).startswith("_arr_")]].copy()
+    bars = []
+    for c in table.columns.drop("geometry"):
+        if table[c].dtype == object:
+            table[c] = table[c].map(_distribution)
+            if table[c].map(lambda v: isinstance(v, dict)).any():
+                bars.append(c)
+    scales = color_scales(table.drop(columns=bars))
+    if color_by is not None:
+        scales = {color_by: scales.get(color_by) or fm.ColorBy(color_by), **scales}
+    buildings = fm.Buildings(table, height="height", default_height=8.0, name="Buildings",
+                             color=scales[color_by] if color_by else "#b8b0a8", popup_all=True)
+    if views == "auto":
+        overview = fm.View("Overview", color=color_by, rasters=[], arrows=[], three_d=True)
+        views = [overview, *default_views(gdf, rasters)]
+    options = {"three_d": True, "terrain": True, "hillshade": "off", "extra_js": _rasters_below(rasters), **options}
+    page = fm.Map(title=title, **options).add(buildings, *(rasters or []), *arrow_layers(gdf), *(views or []))
+    page.controls({"Buildings": list(scales.values())})
+    return page.add(ColumnChart(), Section())

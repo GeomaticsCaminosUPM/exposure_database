@@ -14,16 +14,20 @@ from .modules import (
 from . import structural_systems
 from .modules import floor_height_note, set_verbose
 from .quality import construction_quality_from_rules, height_class
-from .viz import default_topics, map, map_rasters, plot_summary
+from .map_views import default_views, map_rasters
+from .viz import add_arrow_columns, map, plot_summary
 
 __all__ = [
+    "add_arrow_columns",
     "add_columns",
     "build",
     "construction_quality_from_rules",
+    "default_views",
     "floor_height_note",
     "get_footprints",
     "height_class",
     "map",
+    "map_rasters",
     "plot_summary",
     "roof_finish",
     "roof_match",
